@@ -101,6 +101,24 @@ $: stack(
   assert.ok(late / before > 0.9, 'the orbit gain recovers to 1');
 });
 
+// Modulators (`.lfo` / `.env`) run in worklets that read `currentTime`, which only moves in render quanta (128 frames). A hap whose
+// start is not on a quantum boundary gets its first sample at the NEXT boundary: the LFO then starts its phase, the envelope its
+// clock, up to 127 frames late, and how late depends on where the chunk's context origin sits relative to the 128-frame grid.
+// Measured before the fix (6 s, cps 0.5, 2 s windows vs one 6 s window): max abs diff 2563 (lfo) / 135 (env) int16 from the
+// third cycle on (the second window happened to start on the grid). Chunking must not change the sound.
+const ONE_WINDOW = ['--chunk-seconds', '6', '--preroll-seconds', '0.6', '--tail-seconds', '2'];
+for (const [name, code] of [
+  ['.lfo', `setcps(0.5)
+$: note("c2 e2 g2 c3").s("sawtooth").lpf(600).lfo({c:"lpf", rate:3, depth:3}).gain(0.4)`],
+  ['.env', `setcps(0.5)
+$: note("c2 e2 g2 c3").s("sawtooth").lpf(300).env({c:"lpf", a:0.05, d:0.3, depth:6}).gain(0.4)`],
+]) {
+  test(`${name} modulation does not depend on where the chunk windows fall (one window vs 2 s windows)`, { skip }, async () => {
+    const a = await render(code, 6, ONE_WINDOW), b = await render(code, 6, CHUNKED);
+    assertSame(diff(a, b), `${name}: one window vs three`);
+  });
+}
+
 test('the init script seeds Math.random identically every time and re-seeds per buffer shape', () => {
   assert.equal(mixSeed(1, 2, 88200, 44100), mixSeed(1, 2, 88200, 44100));
   assert.notEqual(mixSeed(1, 2, 88200, 44100), mixSeed(2, 2, 88200, 44100));

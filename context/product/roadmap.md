@@ -605,7 +605,8 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [ ] **Stale comment in `auto-calibrate.sh`** ("Requires: BlackHole device"): left for the next real change to the driver,
   because the driver is part of the calibration code version and a comment edit would make every stored best rerun.
   (2026-11-01: the other "BlackHole render" headers and every dead `render-strudel-node.js` reference are fixed.)
-- [ ] **Modulators `.lfo` / `.env` race mid-render** in the offline renderer.
+- [x] **Modulators `.lfo` / `.env` race mid-render** in the offline renderer. Fixed 2026-12-29: not a callback race (renders were
+  run-to-run identical) but chunk-origin dependence on the 128-frame render quantum; `alignPreFrames` + tests in `offline-determinism.test.mjs`.
 
 ---
 

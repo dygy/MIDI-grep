@@ -80,7 +80,7 @@ test('closeAllWithin: hung/rejecting close() is killed within the grace, good on
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { triggerArgs, prerollPlan, trimChunk, removeStaleOutput, commitOutput } from '../dist/offline-helpers.js';
+import { alignPreFrames, quantumFrames, RENDER_QUANTUM, triggerArgs, prerollPlan, trimChunk, removeStaleOutput, commitOutput } from '../dist/offline-helpers.js';
 
 test('triggerArgs: cycle is the hap ABSOLUTE cycle in every chunk, t is chunk-relative', () => {
   const cps = 0.5, sr = 44100;
@@ -186,4 +186,16 @@ test('retried: a transient failure (a browser launch timing out under load) is r
   const v = await retried(async () => { if (++n < 3) throw new Error('Timed out after waiting 30000ms'); return 'browser'; }, 3, (k) => seen.push(k));
   assert.equal(v, 'browser'); assert.deepEqual(seen, [1, 2]);
   await assert.rejects(retried(async () => { throw new Error('no chromium'); }, 3, () => {}), /no chromium/);
+});
+
+test('alignPreFrames: the context origin (startFrame - preFrames) lands on the 128-frame render grid, only ever extending the pre-roll', () => {
+  assert.equal(RENDER_QUANTUM, 128);
+  for (const [start, pre] of [[0, 0], [88200, 61740], [176400, 26460], [176400, 149940], [5, 0], [127, 128], [129, 3]]) {
+    const a = alignPreFrames(start, pre);
+    assert.ok(a >= pre && a - pre < 128, `${start},${pre} -> ${a}`);
+    assert.equal(((start - a) % 128 + 128) % 128, 0, `origin of ${start},${pre} not on the grid`);
+  }
+  assert.equal(alignPreFrames(0, 0), 0);
+  assert.equal(quantumFrames(0.02, 44100), 896); // 882 frames up to 7 quanta
+  assert.equal(quantumFrames(0.02, 44100) % 128, 0);
 });
