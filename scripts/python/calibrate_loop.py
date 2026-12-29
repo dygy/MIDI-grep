@@ -81,6 +81,25 @@ class Row:
         self.sa = float(d["sa"]) if d["sa"] not in ("", "n/a", "-") else 0.0
         self.alpha = float(d["alpha"]) if d["alpha"] else 1.0
         self.shape = d["shape"] if d["shape"] in SHAPES else SHAPES[0]
+        self.params = d["params"].split()
+        self.parent = d["parent"] if d["parent"] not in ("", "-") else None
+
+
+# Index of the sine layer's octave-up fraction (--sub-up, "ESU") in a row's knob vector (auto-calibrate.sh writes
+# "BM SG CL LLPF HG MG BL LH ESU KB DL LC").
+SPLIT_KNOB = 8
+
+
+def split_only(r: Row, rows: list[Row]) -> bool:
+    """r moved the sub/bass split and nothing else (calibrate_dynamic: a split step holds every other lever)."""
+    parent = next((p for p in rows if p.tag == r.parent), None)
+    if parent is None:
+        return False
+    a, b = r.params, parent.params
+    n = max(len(a), len(b))
+    a, b = a + ["0"] * (n - len(a)), b + ["0"] * (n - len(b))
+    diff = [i for i in range(n) if a[i] != b[i]]
+    return diff == [SPLIT_KNOB]
 
 
 def rows_of(path: str) -> list[Row]:
@@ -137,8 +156,15 @@ def next_step(rows: list[Row], cap: int, patience: int, n: float, promise: float
     best = select(rows, n)
     stall = 0
     for i in range(len(rows)):
-        if i == 0 or improves(rows[i], select(rows[:i], n), n):
+        prev_best = select(rows[:i], n) if i else None
+        if i == 0 or improves(rows[i], prev_best, n):
             stall = 0
+        elif split_only(rows[i], rows) and not improves(prev_best, rows[i], n):
+            # A split step holds every other lever, so a flat one says nothing about them: it does not count toward
+            # PATIENCE (SOLTEIRA synth 2026-12-29: cal2/cal3 moved only --sub-up, both flat, the loop stopped with the lead
+            # low-pass at 3500 Hz and no hats - brightness 0.56 vs >= 0.94 on the references; those two levers by hand
+            # gave 0.85 and overall +0.016). A regressing split step still counts; MAX_ITERS still bounds the loop.
+            pass
         else:
             stall += 1
     if len(rows) >= cap:
