@@ -234,6 +234,20 @@ start (`calibration_memory.same_tempo`: one tempogram bin at x1/x2/x0.5): the re
 ended 0.774 FAIL on the very stems the trial passed with. (5) `diagnose.tempo_check` accepts the raw beat read too (it
 flagged two false tempo REDs on that piece).
 
+**The song's beat grid (`scripts/python/grid_view.py`):** the 16th grid starts at t = 0; a song whose beat does not
+(SOLTEIRA: 54 ms of a 115 ms step on drums, bass and melodic) rounded every note to either neighbour, and only the drum
+slots were phase-corrected (`.late()`), so drums and pitched voices also sounded half a step apart. The generator now
+measures everything on a temporary view of stems / MIDI / bass f0 with the drum hits' phase removed and plays EVERY
+voice `.late()` by it; stem attacks are detected on the whole stem and shifted (`StemEvidence.shift`: cut audio hides
+its first attack and re-scales the onset detector). Same knobs, offline renders: sample-instrument 0.814 -> 0.829,
+synth 0.796 -> 0.810, mix onset_f1 0.69 -> 0.75 / 0.63 -> 0.75. Calibrated (mac-b, 2026-12-29): SOLTEIRA sample-instrument
+0.814 / 0.812 -> 0.837 / 0.840 (FAIL, floor 0.85), synth 0.797 / 0.815 -> 0.826 / 0.842; the four references within
+calibration noise of main (Regime, Dumb Blond Bitches synth higher). With it `calibrate_loop.next_step`: a step that moved
+ONLY the sub/bass split (`--sub-up`) and is flat spends neither PATIENCE nor the warm-start cap (two/three such steps had
+stopped SOLTEIRA synth with lead-lpf 3500 and brightness 0.57); a regressing one counts, MAX_ITERS bounds them.
+The stage-3c view links the track's other stems RELATIVELY (`stem_repair.py`): an absolute link dangled on the second
+Mac and the lead was generated without its melodic measurements (cal1 0.787 instead of 0.829).
+
 **Loudness stage (2026-10-20, `scripts/python/mix_dynamics.py`, run by `auto-calibrate.sh` after BEST):** the score is
 level-invariant (`compare_audio.rms_normalize`), so renders sat 6-13 dB under the mastered instrumental with crest
 17-18 dB vs ~10 and nobody saw it. One measured lever moves it: `--master-gain` onto the instrumental's RMS (up to 3

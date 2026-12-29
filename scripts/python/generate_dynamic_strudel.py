@@ -43,6 +43,7 @@ import json
 import math
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -51,6 +52,7 @@ import pretty_midi
 # reuse the drum-groove converter + effects helpers
 sys.path.insert(0, str(Path(__file__).parent))
 import generate_hybrid_strudel as H  # noqa: E402
+import grid_view as GV  # noqa: E402  (the inputs on the song's beat grid)
 import partial_register as PR  # noqa: E402
 import kick_boom as KB  # noqa: E402
 import bass_register as BR  # noqa: E402  (stem-measured register + octave snap)
@@ -650,13 +652,13 @@ def hat_layer(energy: float, grid: dict | None, quantize: int, nbars: int) -> st
     per_bar = sum(active) / len(active)
     return "cat(" + ", ".join(f's("{x}")' for x in bars) + f").velocity({math.sqrt(energy * 8.0 / per_bar):.3g})"
 
-def measured_drum_pitch(args) -> dict | None:
+def measured_drum_pitch(args, stems_dir: Path | None = None) -> dict | None:
     """{class: {hit time: rate ratio}} for the kick, measured on the drums stem against the one-shot the pattern plays:
     extracted kit = the kit entry of the pack's instruments/samples.json, else drums/bd.wav; bank = the palette drum
     machine's bd as the engine renders it (``drum_pitch.bank_shot``, recorded by ``drum_pitch.py probe``). None when
     the stem, the hits or the one-shot is missing."""
     import soundfile as sf
-    stem = args.stems_dir / "drums.wav"
+    stem = (stems_dir or args.stems_dir) / "drums.wav"   # the unshifted stem: hits are keyed by song time
     if not stem.exists() or not args.drums_json.exists():
         return None
     if args.drum_mode == "extracted":
@@ -913,8 +915,19 @@ def main() -> int:
         dec = PR.octave_decision(stat, sound, table, pw)
         return dec["shift"], stat, dec
 
-    # --- registers MEASURED from the stems (bass_register.py); legacy typed windows only as a loud fallback
+    # --- the song's beat grid: everything below is measured from a view of the inputs whose grid starts at t = 0, and
+    # every voice plays `.late(late)` (the drum slots compute the same phase themselves, from the unshifted hits)
     bass_f0_path = args.bass_f0 or (args.stems_dir / ".pipeline" / "bass_f0.json")
+    source_stems = args.stems_dir
+    late = H.drums_late(args.drums_json, args.bpm) if args.drums_json else 0.0
+    offset_s = late * 240.0 / args.bpm
+    if offset_s > 0:
+        view_dir = tempfile.TemporaryDirectory(prefix="grid-view-")   # removed when main() returns
+        view = GV.build(Path(view_dir.name), offset_s, args.stems_dir, args.bass_midi, args.lead_midi, bass_f0_path)
+        args.stems_dir, args.bass_midi, args.lead_midi, bass_f0_path = (view.stems_dir, view.bass_midi,
+                                                                        view.lead_midi, view.bass_f0)
+
+    # --- registers MEASURED from the stems (bass_register.py); legacy typed windows only as a loud fallback
     bass_reg = None
     bass_win = LEGACY_BASS_WINDOW
     try:
@@ -960,7 +973,7 @@ def main() -> int:
     mev = None
     if args.melodic_shape == "stem" and lead_bars:
         try:
-            mev = MS.load_evidence(args.stems_dir / "melodic.wav")
+            mev = MS.load_evidence(source_stems / "melodic.wav").shift(offset_s)
         except Exception as exc:  # noqa: BLE001 - reported below; the old rules then apply
             print(f"WARNING melodic-shape: cannot measure melodic.wav ({exc}); lead stays a 1-step stream",
                   file=sys.stderr)
@@ -1003,7 +1016,7 @@ def main() -> int:
     bass_legato_bars, bass_attack_bars, bass_shape_notes = None, None, None
     if args.bass_shape == "stem" and bass_bars:
         try:
-            ev = BS.StemEvidence.load(args.stems_dir / "bass.wav")
+            ev = BS.StemEvidence.load(source_stems / "bass.wav").shift(offset_s)
             notes, shape_info = BS.shape_bars(bass_bars, args.bpm, ev, bass_reg)
             bass_bars = BS.format_bars(notes, nbars, 16, midi_name)
             bass_shape_notes = notes
@@ -1029,10 +1042,12 @@ def main() -> int:
             and args.drum_mode != "realstem":
         try:
             kicks = BS.duck_kick_times(json.loads(args.drums_json.read_text()).get("hits", []))
+            first_kick_s = kicks[0] if kicks else None      # the engine plays it at its song time
+            kicks = [t - offset_s for t in kicks if t >= offset_s]
             rms_f, hop_f = BS.stem_rms_fine(args.stems_dir / "bass.wav")
             bass_duck = BS.measure_duck(rms_f, hop_f, kicks, diag=duck_diag)
-            if bass_duck and kicks and kicks[0] < BS.DUCK_MIN_T:
-                print(f"WARNING bass-duck: a kick at {kicks[0]:.3f}s precedes the engine's {BS.DUCK_MIN_T}s duck "
+            if bass_duck and first_kick_s is not None and first_kick_s < BS.DUCK_MIN_T:
+                print(f"WARNING bass-duck: a kick at {first_kick_s:.3f}s precedes the engine's {BS.DUCK_MIN_T}s duck "
                       f"scheduling bound; no ducking emitted", file=sys.stderr)
                 bass_duck = None
         except Exception as exc:  # noqa: BLE001
@@ -1271,11 +1286,12 @@ def main() -> int:
                 main_row = f'stack(note(cat(...bass)), bassLegatoEntry(note(cat(...bassLegato)))).s("{bass_sound}")'
             main_row = f'withLoop({main_row})'
         sub_notes = "stack(note(cat(...bass)), note(cat(...bassLegato)))" if bass_legato_bars else "note(cat(...bass))"
-        rows = [f'  {main_row}{fx_no_gain(bass_fx)}{bass_cut}{glide}{orbit}{gain_pattern(bass_env, bass_fx["gain"] * M)}']
+        shift = H.late_suffix(late)   # the song's grid phase, the same on every voice
+        rows = [f'  {main_row}{fx_no_gain(bass_fx)}{bass_cut}{glide}{orbit}{gain_pattern(bass_env, bass_fx["gain"] * M)}{shift}']
         # one voice per sine of the sub layer (editable on its own): the note, and the note an octave up
         for sub_shift, sub_lpf, sub_w in sub_sines:
             sub_transpose = f".add(note({sub_shift}))" if sub_shift else ""
-            rows.append(f'  {sub_notes}{sub_transpose}.s("sine").lpf({sub_lpf}){glide}{orbit}{gain_pattern(bass_env, sub_g * sub_w * M)}')
+            rows.append(f'  {sub_notes}{sub_transpose}.s("sine").lpf({sub_lpf}){glide}{orbit}{gain_pattern(bass_env, sub_g * sub_w * M)}{shift}')
         if bass_duck:
             # the duck target orbit must exist before the first kick of the piece (superdough creates an orbit when the
             # first hap plays on it, and bass gain can be 0 for the opening bars): a silent keeper voice at cycle 0.
@@ -1362,7 +1378,7 @@ def main() -> int:
         # that sounds - the calibrator's measured articulation (--lead-clip), else melodic_shape.LEAD_CLIP_DEFAULT.
         lead_code = (f'{lead_row}{lead_voice}'
                      f'.hpf({args.lead_hpf}).clip({lead_clip:g}).room({lead_fx["room"]})'
-                     f'{gain_pattern(lead_env, lead_g * lead_synth_gain * M)}')
+                     f'{gain_pattern(lead_env, lead_g * lead_synth_gain * M)}{H.late_suffix(late)}')
         channels.append(("LEAD", "melody/harmony — edit notes in `lead`", lead_code))
     if chord_bars:
         L += [js_array("chords", chord_bars), ""]
@@ -1373,7 +1389,7 @@ def main() -> int:
         chord_g = round(lead_g * harmony_info["gain_ratio"] * args.cal_chord, 4)
         chord_code = (f'{chord_row}{lead_voice}'
                       f'.hpf({args.lead_hpf}).clip({lead_clip:g}).room({lead_fx["room"]})'
-                      f'{gain_pattern(lead_env, chord_g * lead_synth_gain * M)}')
+                      f'{gain_pattern(lead_env, chord_g * lead_synth_gain * M)}{H.late_suffix(late)}')
         channels.append(("CHORDS", "harmony under the lead — edit chords in `chords`", chord_code))
 
     boom_info = None
@@ -1386,7 +1402,7 @@ def main() -> int:
         channels.append(("DRUMS", "REAL drum stem (your track's drums, 100% — via Strudel samples)", drum_code))
         detected = True  # for the summary flag
     else:
-        pitch = measured_drum_pitch(args) if args.drums_json and args.drum_mode in ("extracted", "bank") and args.drum_pitch == "auto" else None
+        pitch = measured_drum_pitch(args, source_stems) if args.drums_json and args.drum_mode in ("extracted", "bank") and args.drum_pitch == "auto" else None
         drum_pitch_info = ({"written": len(pitch["bd"]), "retuned": sum(1 for r in pitch["bd"].values() if abs(r - 1.0) > 1e-9)}
                            if pitch else None)
         detected = H.build_detected_drums(args.drums_json, args.bpm, nbars, velocity=None if args.drum_velocity == "off" else args.drum_velocity, pitch=pitch) if args.drums_json else None
@@ -1538,6 +1554,7 @@ def main() -> int:
                       "harmony": harmony_info, "lead_dynamics": dyn_info, "chord_bars": len(chord_bars or []),
                       "lead_octave": lead_oct, "lead_octave_decision": lead_dec,
                       "lead_partial_log2": lead_partial,
+                      "grid_offset_s": round(offset_s, 4),
                       "lead_hpf": int(args.lead_hpf), "lead_note_min_hz": bars_min_hz(lead_bars),
                       "generation_mode": generation_mode,
                       "env_correction": str(args.env_correction) if args.env_correction else None,

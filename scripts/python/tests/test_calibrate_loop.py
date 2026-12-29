@@ -190,3 +190,57 @@ def test_a_fractional_octave_up_reaches_the_generator_and_the_calibrator_gets_th
     assert log[0].endswith("|-") and all(len(x.split("|")[1].split()) == 12 for x in log[1:])   # 12 knobs (LC last)
     asked = [(tmp_path / "work" / f"cal{i}.strudel.args").read_text().split() for i in range(1, 5)]
     assert [a[a.index("--sub-up") + 1] for a in asked] == ["0", "0.4", "0.4", "0.4"]
+
+
+def _r(tag, overall, params, parent="-"):
+    return CL.Row("\t".join([tag, str(overall), "n/a", "", params, "", "0", parent, "1", "stem"]))
+
+
+K0 = "1 0.3 2 3500 0 1 600 300 0 0.3 0 0"
+
+
+def _knobs(**set_):
+    k = K0.split()
+    for i, v in set_.items():
+        k[int(i[1:])] = v
+    return " ".join(k)
+
+
+def test_flat_split_steps_do_not_spend_patience():
+    # SOLTEIRA synth 2026-12-29: cal2 / cal3 moved only --sub-up (knob 8), both within noise of cal1; the loop stopped
+    # and the brightness levers (lead-lpf, hats) never moved.
+    rows = [_r("cal1", 0.796, K0), _r("cal2", 0.797, _knobs(k8="0.125"), "cal1"),
+            _r("cal3", 0.795, _knobs(k8="0.255"), "cal2")]
+    assert CL.next_step(rows, cap=6, patience=2, n=0.005)[0] == "CONTINUE"
+
+
+def test_flat_steps_that_move_other_levers_still_stop():
+    rows = [_r("cal1", 0.796, K0), _r("cal2", 0.797, _knobs(k3="5000"), "cal1"),
+            _r("cal3", 0.795, _knobs(k3="7000"), "cal2")]
+    assert CL.next_step(rows, cap=6, patience=2, n=0.005)[0] == "STOP"
+
+
+def test_a_regressing_split_step_still_counts():
+    rows = [_r("cal1", 0.796, K0), _r("cal2", 0.780, _knobs(k8="0.125"), "cal1"),
+            _r("cal3", 0.781, _knobs(k8="0.06"), "cal1")]
+    assert CL.next_step(rows, cap=6, patience=2, n=0.005)[0] == "STOP"
+
+
+def test_split_steps_are_still_bounded_by_max_iters():
+    m = CL.MAX_ITERS
+    rows = [_r("cal1", 0.796, K0)] + [_r(f"cal{i}", 0.796, _knobs(k8=str(i / 10)), f"cal{i - 1}") for i in range(2, m)]
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "CONTINUE"
+    rows.append(_r(f"cal{m}", 0.796, _knobs(k8="0.95"), f"cal{m - 1}"))
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "STOP"
+
+
+def test_flat_split_steps_do_not_spend_the_warm_cap():
+    # SOLTEIRA synth rerun 2026-12-29: warm cap 3, three --sub-up steps (0.255 -> 0.361 -> 0.826), all flat; the loop
+    # stopped with brightness 0.57 because the split steps filled the cap.
+    rows = [_r("cal1", 0.810, _knobs(k8="0.255")), _r("cal2", 0.813, _knobs(k8="0.361"), "cal1"),
+            _r("cal3", 0.8135, _knobs(k8="0.826"), "cal2")]
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "CONTINUE"
+    rows.append(_r("cal4", 0.812, _knobs(k8="0.826", k3="5000"), "cal3"))
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "CONTINUE"     # 2 counted of 3
+    rows.append(_r("cal5", 0.811, _knobs(k8="0.826", k3="7000"), "cal4"))
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "STOP"

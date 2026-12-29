@@ -119,6 +119,20 @@ class StemEvidence:
         self.peak_attacks = self.peak_onsets[np.array(pk_str) >= self.thr] if len(times) else self.peak_onsets
         self.fall = self._typical_fall(onset_times)
 
+    def shift(self, offset_s: float) -> "StemEvidence":
+        """The same evidence on a clock that starts ``offset_s`` into the stem (``grid_view``). The attacks stay the
+        ones detected on the whole stem: cut audio starts inside its first attack, which then goes unseen and
+        re-scales the detector (SOLTEIRA melodic: 305 -> 353 onsets after a 61 ms cut)."""
+        frames = int(round(offset_s / self.hop_s))
+        self.rms, self.ostr = self.rms[frames:], self.ostr[frames:]
+        for name in ("onsets", "attacks", "peak_onsets", "peak_attacks"):
+            times = getattr(self, name) - offset_s
+            setattr(self, name, np.maximum(times[times > -offset_s], 0.0))
+        self._y = self._y[int(round(offset_s * self.SR)):]
+        if hasattr(self, "chroma"):     # melodic_shape.load_evidence's; the bass chroma is computed later, from _y
+            self.chroma = self.chroma[:, int(round(offset_s / self.chroma_hop_s)):]
+        return self
+
     @classmethod
     def load(cls, stem_path: Path) -> "StemEvidence":
         import librosa
