@@ -962,7 +962,7 @@ go build -o bin/midi-grep ./cmd/midi-grep
 
 ### CLI Flags (`midi-grep extract`)
 
-The editable pipeline calls `extract` only for stage 1 (`--render none --iterate 0`); its own flags are in
+The editable pipeline calls `extract` only for stage 1 (`--render none --iterate 0 --deep-genre=false --codegen none`: stems + analysis, no CLAP, no LLM); its own flags are in
 `scripts/editable-pipeline.sh --help`.
 
 | Flag | Description |
@@ -975,6 +975,7 @@ The editable pipeline calls `extract` only for stage 1 (`--render none --iterate
 | `--quantize` | Quantization (4, 8, 16) |
 | `--simplify` | Simplify notes (default: on) |
 | `--drum-kit` | Drum kit (tr808, tr909, linn, acoustic, lofi) |
+| `--codegen` | `orchestrated` (default), `single`, or `none` (no LLM: stems + analysis + metadata only) |
 | `--render` | Render audio to WAV (default: `auto`, use `none` to disable). **Always outputs stems** |
 | `--brazilian-funk` | Force Brazilian funk mode (auto-detected normally) |
 | `--genre` | Manual genre override (`brazilian_funk`, `brazilian_phonk`, `retro_wave`, `synthwave`, `trance`, `house`, `lofi`, `jazz`) |

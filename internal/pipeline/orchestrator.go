@@ -43,12 +43,15 @@ type Config struct {
 	GenreOverride     string // Manual genre override (brazilian_funk, brazilian_phonk, retro_wave, etc.)
 	DeepGenre         bool   // Ask the CLAP detector (detect_genre_dl.py) for the genre; its verdict replaces the BPM/note heuristics when it is certain
 	GenreTimeout      time.Duration
-	CodegenMode       string // Strudel codegen path: "single" (ollama_codegen.py) or "orchestrated" (codegen_orchestrator.py)
+	CodegenMode       string // Strudel codegen path: "single" (ollama_codegen.py), "orchestrated" (codegen_orchestrator.py) or CodegenNone
 	UseCache          bool   // Use stem cache (skip separation if cached)
 	StemQuality       string // Stem separation quality (fast, normal, high, best)
 	StemTimeout       time.Duration
 	TranscribeTimeout time.Duration
 }
+
+// CodegenNone skips Strudel code generation (no LLM call): stems, analysis and metadata only.
+const CodegenNone = "none"
 
 // DefaultConfig returns default pipeline configuration
 func DefaultConfig() Config {
@@ -536,8 +539,13 @@ func (o *Orchestrator) Execute(ctx context.Context, cfg Config) (*Result, error)
 
 		// Call Ollama-powered code generator. "orchestrated" uses the job-based
 		// codegen_orchestrator.py (small validated jobs); default "single" uses ollama_codegen.py.
-		aiOutput, aiErr := codegen.Generate(ctx, o.runner, codegen.Script(cfg.CodegenMode), aiArgs...)
-		if aiErr != nil {
+		if cfg.CodegenMode == CodegenNone {
+			// --codegen none: the caller generates its own pieces (editable-pipeline.sh stage 1 needs only stems +
+			// analysis). No LLM is loaded - the ~14 GB model beside Demucs ran a 24 GB Mac out of RAM (2026-12-29).
+			strudelCode = fmt.Sprintf("// MIDI-grep output\n// BPM: %.0f, Key: %s\n// codegen skipped (--codegen none)\n",
+				analysisResult.BPM, analysisResult.Key)
+			o.progress.StageComplete("Code generation skipped (--codegen none)")
+		} else if aiOutput, aiErr := codegen.Generate(ctx, o.runner, codegen.Script(cfg.CodegenMode), aiArgs...); aiErr != nil {
 			o.progress.Warning("AI code generation failed: %v", aiErr)
 			// Fallback: generate minimal placeholder
 			strudelCode = fmt.Sprintf(`// MIDI-grep output

@@ -7,7 +7,7 @@
 # scripts/auto-calibrate.sh — this driver sets no per-track constant.
 #
 # Stages:
-#   1 stems+analysis   ./bin/midi-grep extract --url U --render none --iterate 0 --deep-genre=false (stage 1b owns the genre)
+#   1 stems+analysis   ./bin/midi-grep extract --url U --render none --iterate 0 --deep-genre=false --codegen none (stage 1b owns the genre; no LLM)
 #   2 MIDI per stem    transcribe.py {bass,melodic}.wav -> sample_pack/*.mid (vocals are never transcribed or generated)
 #   3 drum onsets      detect_drums_bands.py drums.wav --bpm B -> sample_pack/drums_bands.json
 #   3b/3c bass         bass_register.py measure (bass f0); stem_repair.py build (bass filed under drums -> .pipeline/stems view)
@@ -186,7 +186,7 @@ if [ -n "$TRACK" ] && stems_complete "$TRACK" && [ -z "$FORCE" ]; then
 else
   [ -n "$URL" ] || die "stage 1 needs --url (track dir '${TRACK:-$TITLE}' is missing stems)"
   log "stage 1: extract stems + analysis"
-  (cd "$ROOT" && ./bin/midi-grep extract --url "$URL" --render none --iterate 0 --deep-genre=false) >&2 || die "stage 1 extract failed"
+  (cd "$ROOT" && ./bin/midi-grep extract --url "$URL" --render none --iterate 0 --deep-genre=false --codegen none) >&2 || die "stage 1 extract failed"
   TRACK="$(find_track_dir)"
   [ -n "$TRACK" ] && stems_complete "$TRACK" || die "stage 1 produced no complete track dir under $CACHE"
 fi
