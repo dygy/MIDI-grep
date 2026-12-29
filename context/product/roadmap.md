@@ -597,8 +597,11 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [ ] **Mix brightness on "Enter - Nigdy Więcej Wojny"** (centroid 974 Hz vs 1706 Hz in the instrumental).
 - [x] **Web UI codegen is broken:** `internal/server/jobs.go` still calls the deleted `ai_code_generator.py`. Fixed 2026-11-01:
   `internal/codegen` (shared with the CLI); a failed generation fails the job.
-- [ ] **`--deep-genre` is a no-op on `midi-grep extract`:** `cmd/midi-grep/main.go` sets `useDeepGenre` but nothing reads it,
-  and no Go code calls `detect_genre_dl.py` (CLAP only runs in editable-pipeline stage 1b).
+- [x] **`--deep-genre` is a no-op on `midi-grep extract`:** fixed (issue #12, branch `fix/extract-genre-metadata`):
+  `internal/pipeline/deepgenre.go` calls `detect_genre_dl.py` with the analysed bpm; a certain verdict replaces the hard
+  BPM-window heuristics, an uncertain/failed one falls back to them with a warning.
+- [x] **Track `metadata.json` lacks bpm/key/duration at extraction (issue #13):** the Go cache now writes them plus `genre_go`;
+  `pipeline_helpers.py stamp` reads them first and scrapes vNNN only for tracks an older binary extracted.
 - [x] **Python requirements drift:** `demucs` (used by `separate.py`) is missing from `requirements.txt`, while `spleeter` is listed
   but imported nowhere; `essentia` is installed but `detect_genre_essentia.py` is unused. Fixed 2026-11-01: `spleeter` out;
   `demucs`, `torch`, `scipy`, `matplotlib`, `requests` (imported directly) in; the unused Essentia script deleted.

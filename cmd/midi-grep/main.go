@@ -314,7 +314,7 @@ func init() {
 	extractCmd.Flags().BoolVar(&chordMode, "chords", false, "Use chord-based generation (better for electronic/non-piano music)")
 	extractCmd.Flags().BoolVar(&brazilianFunk, "brazilian-funk", false, "Use Brazilian funk/phonk mode (tamborzão drums, 808 bass)")
 	extractCmd.Flags().StringVar(&genreOverride, "genre", "", "Override genre detection (brazilian_funk, brazilian_phonk, retro_wave, trance, house, lofi)")
-	extractCmd.Flags().StringVar(&codegenMode, "codegen", "orchestrated", "Strudel codegen path: single (one prompt) or orchestrated (small validated jobs)")
+	extractCmd.Flags().StringVar(&codegenMode, "codegen", "orchestrated", "Strudel codegen path: single (one prompt), orchestrated (small validated jobs) or none (no LLM: stems + analysis only)")
 	extractCmd.Flags().BoolVar(&useDeepGenre, "deep-genre", true, "Use deep learning (CLAP) for genre detection")
 	extractCmd.Flags().StringVar(&renderAudio, "render", "auto", "Render output to WAV ('auto' saves in cache dir, 'none' to disable)")
 	extractCmd.Flags().BoolVar(&useBlackHole, "blackhole", false, "Use BlackHole for 100% accurate Strudel recording (requires: brew install blackhole-2ch)")
@@ -563,6 +563,7 @@ func runExtract(cmd *cobra.Command, args []string) error {
 	cfg.ChordMode = chordMode
 	cfg.BrazilianFunk = brazilianFunk
 	cfg.GenreOverride = genreOverride
+	cfg.DeepGenre = useDeepGenre
 	cfg.CodegenMode = codegenMode
 	cfg.UseCache = !noCache
 	cfg.StemQuality = stemQuality

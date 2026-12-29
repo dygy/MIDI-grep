@@ -297,8 +297,10 @@ def stamp_track_metadata(track_dir: Path, *, genre_override: str | None = None,
                          decisions_path: Path | None = None) -> dict:
     """Consolidate the per-track facts the pipeline needs into ``<track>/metadata.json``.
 
-    The Go cache writes only title/url/video_id there; bpm/key/style live in the latest
-    ``vNNN/metadata.json`` (spec 004 defect #6). This copies them up, adds the audio duration
+    The Go extraction writes bpm/key/duration (and its own genre verdict as ``genre_go``) there (issue #13), which
+    is read first; only a track extracted by an older binary (title/url/video_id alone) is scraped from the latest
+    ``vNNN/metadata.json`` that has a bpm (spec 004 defect #6), and ``style`` still comes from there. This copies
+    them up, adds the audio duration
     (``original.wav``), and records genre provenance: the heuristic ``style`` from the Go run,
     the deep detector's verdict (``detect_genre_dl.py -o`` JSON: detected_genre/confidence/rankings)
     when given, and an explicit override (logged as such). ``genre`` precedence (``genre_basis``): ``--genre`` override
@@ -323,17 +325,26 @@ def stamp_track_metadata(track_dir: Path, *, genre_override: str | None = None,
     meta_path = track_dir / "metadata.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     versions = sorted(p for p in track_dir.glob("v[0-9][0-9][0-9]") if (p / "metadata.json").exists())
-    if not versions:
-        raise FileNotFoundError(f"no vNNN/metadata.json under {track_dir} — run stage 1 first")
-    # Review #8: promoted vNNN dirs carry no bpm — use the latest version that has one.
+    # The extraction (Go cache, issue #13) writes bpm/key/duration into the track metadata. An UNSTAMPED bpm there
+    # (no `bpm_method`: the stamp's refined tempo is the only thing that sets it) is that extraction's estimate and
+    # is read first. A track extracted by an older binary has none: scrape the latest vNNN that has one (review #8:
+    # promoted vNNN dirs carry no bpm).
     keep_tempo = keep_tempo and meta.get("bpm") not in (None, "") and bool(meta.get("bpm_method"))
-    with_bpm = [] if keep_tempo else [v for v in versions if json.loads((v / "metadata.json").read_text()).get("bpm") not in (None, "")]
-    if with_bpm:
-        vmeta = json.loads((with_bpm[-1] / "metadata.json").read_text())
-        for src, dst in (("bpm", "bpm"), ("key", "key"), ("style", "style_heuristic")):
-            if src in vmeta and vmeta[src] not in (None, ""):
-                meta[dst] = vmeta[src]
-        coarse = float(vmeta["bpm"])
+    from_track = not keep_tempo and meta.get("bpm") not in (None, "", 0) and not meta.get("bpm_method")
+    if not versions and not from_track:
+        raise FileNotFoundError(f"no vNNN/metadata.json under {track_dir} — run stage 1 first")
+    vmetas = [json.loads((v / "metadata.json").read_text()) for v in versions]
+    with_bpm = [] if keep_tempo or from_track else [m for m in vmetas if m.get("bpm") not in (None, "")]
+    style = next((m["style"] for m in reversed(vmetas) if m.get("style") not in (None, "")), None)
+    if style is not None:
+        meta["style_heuristic"] = style
+    if from_track or with_bpm:
+        if with_bpm:
+            vmeta = with_bpm[-1]
+            for src in ("bpm", "key"):
+                if vmeta.get(src) not in (None, ""):
+                    meta[src] = vmeta[src]
+        coarse = float(meta["bpm"])
         decided = decided_bpm(track_dir, meta, decisions_path)   # a decided tempo outranks the extraction's estimate
         if decided is not None:
             coarse = float(decided["bpm_coarse"])

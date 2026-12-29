@@ -58,3 +58,67 @@ func TestWriteTrackMetadataCreatesTheFile(t *testing.T) {
 		t.Fatalf("got %v (%v)", got, err)
 	}
 }
+
+// Issue #13: the extraction's bpm/key/duration/genre_go reach the track metadata.json; the stamp's keys are never
+// touched, and a stamped (refined) bpm is not replaced by a later extraction's estimate.
+func TestMergeAnalysisMetadata(t *testing.T) {
+	read := func(p string) map[string]any {
+		t.Helper()
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]any{}
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	a := AnalysisMetadata{BPM: 129.2, Key: "C# minor", Duration: 181.5, GenreGo: "brazilian_funk"}
+
+	t.Run("fresh track keeps the cache fields", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "metadata.json")
+		if err := writeTrackMetadata(p, TrackMetadata{Title: "T", URL: "u"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mergeAnalysisMetadata(p, a); err != nil {
+			t.Fatal(err)
+		}
+		m := read(p)
+		if m["title"] != "T" || m["bpm"] != 129.2 || m["key"] != "C# minor" || m["duration"] != 181.5 || m["genre_go"] != "brazilian_funk" {
+			t.Fatalf("metadata = %v", m)
+		}
+		if _, ok := m["genre"]; ok {
+			t.Fatal("`genre` belongs to the stamp")
+		}
+	})
+
+	t.Run("stamp survives", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "metadata.json")
+		stamp := `{"bpm": 150.012, "bpm_method": "phase (drums.wav)", "key": "A minor", "duration": 200,
+			"genre": "house", "genre_basis": "label", "bpm_decided": {"bpm_coarse": 150}}`
+		if err := os.WriteFile(p, []byte(stamp), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := mergeAnalysisMetadata(p, a); err != nil {
+			t.Fatal(err)
+		}
+		m := read(p)
+		if m["bpm"] != 150.012 || m["key"] != "A minor" || m["duration"] != 200.0 || m["genre"] != "house" || m["genre_basis"] != "label" {
+			t.Fatalf("stamp was changed: %v", m)
+		}
+		if m["bpm_decided"] == nil || m["genre_go"] != "brazilian_funk" {
+			t.Fatalf("metadata = %v", m)
+		}
+	})
+
+	t.Run("zero values are not written", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "metadata.json")
+		if err := mergeAnalysisMetadata(p, AnalysisMetadata{}); err != nil {
+			t.Fatal(err)
+		}
+		if m := read(p); len(m) != 0 {
+			t.Fatalf("metadata = %v", m)
+		}
+	})
+}

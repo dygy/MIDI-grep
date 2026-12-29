@@ -27,6 +27,7 @@ type TimeSigCandidate struct {
 
 // Result contains audio analysis results
 type Result struct {
+	Duration                float64            `json:"duration,omitempty"` // seconds of the analysed audio
 	BPM                     float64            `json:"bpm"`
 	BPMConfidence           float64            `json:"bpm_confidence"`
 	BPMCandidates           []BPMCandidate     `json:"bpm_candidates,omitempty"`

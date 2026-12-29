@@ -41,12 +41,17 @@ type Config struct {
 	ChordMode         bool   // Use chord-based generation (better for electronic music)
 	BrazilianFunk     bool   // Use Brazilian funk/phonk mode (tamborzão, 808 bass)
 	GenreOverride     string // Manual genre override (brazilian_funk, brazilian_phonk, retro_wave, etc.)
-	CodegenMode       string // Strudel codegen path: "single" (ollama_codegen.py) or "orchestrated" (codegen_orchestrator.py)
+	DeepGenre         bool   // Ask the CLAP detector (detect_genre_dl.py) for the genre; its verdict replaces the BPM/note heuristics when it is certain
+	GenreTimeout      time.Duration
+	CodegenMode       string // Strudel codegen path: "single" (ollama_codegen.py), "orchestrated" (codegen_orchestrator.py) or CodegenNone
 	UseCache          bool   // Use stem cache (skip separation if cached)
 	StemQuality       string // Stem separation quality (fast, normal, high, best)
 	StemTimeout       time.Duration
 	TranscribeTimeout time.Duration
 }
+
+// CodegenNone skips Strudel code generation (no LLM call): stems, analysis and metadata only.
+const CodegenNone = "none"
 
 // DefaultConfig returns default pipeline configuration
 func DefaultConfig() Config {
@@ -64,6 +69,7 @@ func DefaultConfig() Config {
 		StemQuality:       "normal", // Normal quality by default
 		StemTimeout:       5 * time.Minute,
 		TranscribeTimeout: 3 * time.Minute,
+		GenreTimeout:      10 * time.Minute, // the first run loads the CLAP checkpoint
 	}
 }
 
@@ -421,6 +427,13 @@ func (o *Orchestrator) Execute(ctx context.Context, cfg Config) (*Result, error)
 			}
 		}
 
+		// CLAP verdict (--deep-genre): when the detector is certain it replaces the heuristics below.
+		if cfg.GenreOverride == "" && cfg.DeepGenre {
+			if o.applyDeepGenre(ctx, &cfg, result, analysisResult, ws.Dir) {
+				skipAutoDetection = true
+			}
+		}
+
 		// Auto-detect genre based on audio characteristics (unless skipped by manual override)
 		// No templates - always use transcription + AI generation
 		// Genre detection just sets style hints for the Strudel generator
@@ -526,8 +539,13 @@ func (o *Orchestrator) Execute(ctx context.Context, cfg Config) (*Result, error)
 
 		// Call Ollama-powered code generator. "orchestrated" uses the job-based
 		// codegen_orchestrator.py (small validated jobs); default "single" uses ollama_codegen.py.
-		aiOutput, aiErr := codegen.Generate(ctx, o.runner, codegen.Script(cfg.CodegenMode), aiArgs...)
-		if aiErr != nil {
+		if cfg.CodegenMode == CodegenNone {
+			// --codegen none: the caller generates its own pieces (editable-pipeline.sh stage 1 needs only stems +
+			// analysis). No LLM is loaded - the ~14 GB model beside Demucs ran a 24 GB Mac out of RAM (2026-12-29).
+			strudelCode = fmt.Sprintf("// MIDI-grep output\n// BPM: %.0f, Key: %s\n// codegen skipped (--codegen none)\n",
+				analysisResult.BPM, analysisResult.Key)
+			o.progress.StageComplete("Code generation skipped (--codegen none)")
+		} else if aiOutput, aiErr := codegen.Generate(ctx, o.runner, codegen.Script(cfg.CodegenMode), aiArgs...); aiErr != nil {
 			o.progress.Warning("AI code generation failed: %v", aiErr)
 			// Fallback: generate minimal placeholder
 			strudelCode = fmt.Sprintf(`// MIDI-grep output
@@ -665,9 +683,9 @@ $: s("bd sd hh hh").bank("RolandTR808")
 			result.CacheKey = cacheKey
 			result.CacheDir = stemCache.GetCacheDir(cacheKey)
 
-			// Determine genre
-			genre := ""
-			if cfg.BrazilianFunk || (analysisResult != nil && cleanResult != nil && shouldUseBrazilianFunkMode(analysisResult, cleanResult)) {
+			// Determine genre (what the Go run settled on; empty when nothing fired)
+			genre := result.Genre
+			if genre == "" && (cfg.BrazilianFunk || (analysisResult != nil && cleanResult != nil && shouldUseBrazilianFunkMode(analysisResult, cleanResult))) {
 				genre = "brazilian_funk"
 			}
 
@@ -685,6 +703,14 @@ $: s("bd sd hh hh").bank("RolandTR808")
 				o.progress.Warning("Failed to cache output: %v", err)
 			} else {
 				result.OutputVersion = cachedOutput.Version
+				meta := cache.AnalysisMetadata{GenreGo: genre}
+				// DefaultResult (analysis failed) has no key: its 120 BPM is not a measurement, so it is not recorded.
+				if analysisResult != nil && analysisResult.Key != "" {
+					meta.BPM, meta.Key, meta.Duration = result.BPM, result.Key, analysisResult.Duration
+				}
+				if err := stemCache.UpdateAnalysisMetadata(cacheKey, meta); err != nil {
+					o.progress.Warning("Failed to write track metadata: %v", err)
+				}
 				o.progress.StageComplete("Output saved (v%d) to %s", cachedOutput.Version, result.CacheDir)
 
 				// Copy synth_config.json to version output directory
@@ -703,6 +729,34 @@ $: s("bd sd hh hh").bank("RolandTR808")
 	}
 
 	return result, nil
+}
+
+// applyDeepGenre asks the CLAP detector for the genre and, when it is certain, sets the style and result.Genre from
+// it. It reports whether the verdict was used; on a failure or an uncertain verdict it logs why and returns false, so
+// the caller falls back to the heuristics.
+func (o *Orchestrator) applyDeepGenre(ctx context.Context, cfg *Config, result *Result, a *analysis.Result, workDir string) bool {
+	var bpm float64
+	if a != nil {
+		bpm = a.BPM
+	}
+	dctx, cancel := context.WithTimeout(ctx, cfg.GenreTimeout)
+	defer cancel()
+	v, err := deepGenreVerdict(dctx, o.runner, cfg.InputPath, workDir, bpm)
+	if err != nil {
+		o.progress.Warning("Deep genre detection failed, using the BPM/note heuristic: %v", err)
+		return false
+	}
+	if !v.Usable() {
+		o.progress.Warning("Deep genre detection uncertain (%s: %s, %v), using the BPM/note heuristic",
+			v.ModelType, v.Genre, v.Reasons)
+		return false
+	}
+	if style := genreStyle(v.Genre); style != "" {
+		cfg.SoundStyle = style
+	}
+	result.Genre = v.Genre
+	o.progress.StageComplete("Deep genre (CLAP): %s (confidence %.2f)", v.Genre, v.Confidence)
+	return true
 }
 
 // extractStrudelCode parses AI code generator output, extracting the "code" field
