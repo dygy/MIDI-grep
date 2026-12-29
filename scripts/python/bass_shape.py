@@ -131,6 +131,8 @@ class StemEvidence:
         self._y = self._y[int(round(offset_s * self.SR)):]
         if hasattr(self, "chroma"):     # melodic_shape.load_evidence's; the bass chroma is computed later, from _y
             self.chroma = self.chroma[:, int(round(offset_s / self.chroma_hop_s)):]
+        if hasattr(self, "band_db"):
+            self.band_db = self.band_db[:, int(round(offset_s / self.chroma_hop_s)):]
         return self
 
     @classmethod
@@ -632,6 +634,24 @@ def sample_loops(samples_json: Path, instrument: str, pitches) -> tuple[dict[int
              "pitches": len(set(pitches)), "pitches_looped": len(table),
              "pitches_unlooped": sorted(set(pitches) - set(table))}      # these play their (nearest key's) grain once
     return table, stats
+
+
+def grain_seconds(samples_json: Path, instrument: str, pitches) -> dict[int, float]:
+    """{midi: seconds the grain Strudel plays for it lasts} (the nearest key's file, sped to the pitch)."""
+    import soundfile as sf
+    inst = __import__("json").loads(Path(samples_json).read_text()).get(instrument) or {}
+    keys = []
+    for key, files in inst.items():
+        midi = None if str(key).startswith("_") else _label_midi(str(key))
+        path = Path(samples_json).parent / (files[0] if isinstance(files, list) else files) if midi is not None else None
+        if path is not None and path.exists():
+            keys.append((midi, sf.info(str(path)).duration))
+    out: dict[int, float] = {}
+    for p in pitches:
+        if keys:
+            midi, dur = min(keys, key=lambda k: abs(k[0] - p))     # the first key wins a tie, as in sample_loops
+            out[p] = round(dur * 2 ** ((midi - p) / 12), 4)
+    return out
 
 
 def stem_rms_fine(stem: Path, sr: int = 22050, hop: int = 110, frame: int = 441) -> tuple[np.ndarray, float]:

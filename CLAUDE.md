@@ -319,6 +319,17 @@ lead-lpf follows the voices' own centroid, instead of whole-mix shares the bass/
 under the stem at 200 Hz-1.3 kHz). The sampled lead/chord high-pass is now derived (the lowest fundamental played, `sample_lead_hpf`),
 not a fixed 300 Hz. `AC_MSOLO=off` skips it.
 
+**Riff re-strikes + loops only for long notes (2026-12-29, sample-instrument; `melodic_shape.pitch_reattacks`,
+`bass_shape.grain_seconds`):** owner: SOLTEIRA "does not sound like SOLTEIRA". Its riff is a 16th-note D6/G6 figure under
+vocal bleed; the stem-wide onset detector saw no onset, so the lead was 2-4 long notes per bar (or silence), and its grain
+loops (1-10 ms at these pitches) froze them into a buzz. Now a written pitch is struck again when the transcriber starts
+it there, its own semitone band rises >= 6 dB and the band is tonal (Otsu over the track's triggers), and a lead grain
+loops only for a note longer than the grain (`leadGrain`). Single renders from each best's knobs, melodic voices alone vs
+the melodic stem (envelope / mel): SOLTEIRA 0.78/0.58 -> 0.86/0.61, Regime 0.72/0.875 -> 0.75/0.88, VAGABUNDO 0.86/0.68 ->
+0.89/0.76, Dumb 0.73/0.68 -> 0.79/0.71, Taka 0.77/0.74 -> 0.78/0.74; full-mix overall within noise (-0.006 .. +0.001).
+The melodic onset F1 falls on all five (the detector does not see the re-strikes). Rejected: dropping every lead loop
+(references -0.010), dropping bass-register notes from the lead (VAGABUNDO -0.008). Synth mode is unchanged.
+
 **Autopilot (2026-11-08, `scripts/python/autopilot.py`; owner: "the orchestrator is too dumb, absolutely unreliable"):**
 `autopilot.py run` is how improvement batches run - not hand-picked tracks. One batch (one at a time, `autopilot.pid`):
 the environment doctor (`doctor.py --fix`: venv imports, Node build, the renderer's Chromium (`~/.cache/puppeteer`; it must LAUNCH - on Node 26 puppeteer's unzip left a 180 KB app, so a truncated build is removed, reinstalled, and unpacked with `ditto` if puppeteer truncates it again), ffmpeg, `bin/clickhouse` on `.clickhouse/db` -

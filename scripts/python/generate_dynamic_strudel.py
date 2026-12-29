@@ -991,7 +991,12 @@ def main() -> int:
     lead_legato, chord_legato = None, None
     if mev is not None:
         try:
-            lead_bars, chord_bars, melodic_info = MS.shape_melodic(lead_bars, chord_bars, args.bpm, mev)
+            struck = None
+            if not synth and args.lead_midi.exists():     # synth: not measured there, shape unchanged
+                step_s = 60.0 / args.bpm / 4
+                struck = {(int(round(n.start / step_s)), n.pitch % 12)
+                          for i in pretty_midi.PrettyMIDI(str(args.lead_midi)).instruments for n in i.notes}
+            lead_bars, chord_bars, melodic_info = MS.shape_melodic(lead_bars, chord_bars, args.bpm, mev, struck=struck)
             lead_legato = ((melodic_info or {}).get("lead") or {}).pop("legato_bars", None)
             chord_legato = ((melodic_info or {}).get("chords") or {}).pop("legato_bars", None)
         except Exception as exc:  # noqa: BLE001 - an unmeasurable stem must not lose the piece
@@ -1312,11 +1317,16 @@ def main() -> int:
               f"const legatoAttack = {round(60.0 / args.bpm / 4, 4)}  // s: one grid step to fade the entry in",
               "const noLoopAttack = p => p.withValue(v => ({ ...v, attack: legatoAttack }))", ""]
     elif lead_bars and (lead_loop_table or lead_legato or chord_legato):
-        L += ["// sample loop [begin, end] (fractions of the grain) per written pitch (midi), measured on the grains:",
-              "// held lead/chord notes sustain inside it. Delete a pitch to play its grain once.",
+        grains = BS.grain_seconds(args.pack_dir / "instruments" / "samples.json", lead_sound, lead_loop_table)
+        clip = args.lead_clip if args.lead_clip > 0 else MS.LEAD_CLIP_DEFAULT
+        L += ["// sample loop [begin, end] (fractions of the grain) per written pitch (midi), measured on the grains, and",
+              "// the grain's length in seconds at that pitch. Only a note LONGER than its grain loops (a shorter one plays",
+              "// the grain as cut: a loop of a few ms freezes it into a buzz). Delete a pitch to play its grain once.",
               "const leadLoop = {" + ", ".join(f"{p}: [{b}, {e}]" for p, (b, e) in sorted(lead_loop_table.items())) + "}",
-              "const withLeadLoop = p => p.withValue(v => { const l = leadLoop[Math.round(noteToMidi(v.note))]; "
-              "return l ? { ...v, loop: 1, loopBegin: l[0], loopEnd: l[1] } : v })"]
+              "const leadGrain = {" + ", ".join(f"{p}: {d}" for p, d in sorted(grains.items())) + "}",
+              "const withLeadLoop = p => p.withHap(h => h.withValue(v => { const m = Math.round(noteToMidi(v.note)); "
+              f"const l = leadLoop[m]; return l && h.duration.valueOf() * {clip:g} / cps > leadGrain[m] "
+              "? { ...v, loop: 1, loopBegin: l[0], loopEnd: l[1] } : v }))"]
         if lead_legato or chord_legato:
             L += ["// a pitch change inside a held note (leadLegato / chordsLegato): the same instrument entered at the",
                   "// start of its loop, so it has no new attack. Delete a pitch from leadLoop to retrigger it instead.",
