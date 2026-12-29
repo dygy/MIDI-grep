@@ -171,6 +171,15 @@ PYF
 }
 
 stems_complete() { local d="$1" f; for f in original.wav bass.wav drums.wav melodic.wav vocals.wav metadata.json; do [ -s "$d/$f" ] || return 1; done; }
+# The extraction's analysis (bpm) is there: in the track metadata.json (Go writes it since PR #56) or, for a track extracted
+# by an older binary, in a vNNN/metadata.json. Without it stage 1b has no tempo to start from (2026-12-29: an extraction
+# killed after Demucs left complete stems and no bpm anywhere; stage 1 skipped and the stamp died).
+has_analysis() {
+  local v
+  [ -n "$(jget "$1/metadata.json" bpm 2>/dev/null)" ] && return 0
+  for v in "$1"/v[0-9][0-9][0-9]; do [ -n "$(jget "$v/metadata.json" bpm 2>/dev/null)" ] && return 0; done
+  return 1
+}
 
 # ---------------------------------------------------------------- disk budget (scripts/python/cache_budget.py)
 # Prune what is regenerable (iteration renders, superseded pieces, caches) down to MIDIGREP_CACHE_BUDGET_GB, and refuse a
@@ -182,9 +191,10 @@ cb preflight >&2; CB_RC=$?
 CACHE_BEFORE="$(cb cache-bytes)" || CACHE_BEFORE=""
 
 TRACK="$(find_track_dir)"
-if [ -n "$TRACK" ] && stems_complete "$TRACK" && [ -z "$FORCE" ]; then
+if [ -n "$TRACK" ] && stems_complete "$TRACK" && has_analysis "$TRACK" && [ -z "$FORCE" ]; then
   log "stage 1 skip: stems + metadata exist in $TRACK"
 else
+  [ -n "$URL" ] || [ -z "$TRACK" ] || URL="$(jget "$TRACK/metadata.json" url 2>/dev/null)"   # the extractor recorded it
   [ -n "$URL" ] || die "stage 1 needs --url (track dir '${TRACK:-$TITLE}' is missing stems)"
   log "stage 1: extract stems + analysis"
   (cd "$ROOT" && ./bin/midi-grep extract --url "$URL" --render none --iterate 0 --deep-genre=false --codegen none) >&2 || die "stage 1 extract failed"
@@ -207,7 +217,8 @@ fi
 if [ -z "$(jget "$META" bpm)" ] || [ -z "$(jget "$META" bpm_method)" ] || [ -n "$FORCE" ] || [ ${#KEEP_TEMPO[@]} -gt 0 ]; then
   mkdir -p "$TRACK/.pipeline"
   OLD_REF="$(jget "$META" genre_ref)"; [ -n "$OLD_REF" ] || OLD_REF="$(jget "$META" genre)"   # pre-genre_ref stamp: ref = genre (as below)
-  VBPM="$(for v in "$TRACK"/v[0-9][0-9][0-9]; do jget "$v/metadata.json" bpm; done | tail -1)"
+  VBPM="$(jget "$META" bpm 2>/dev/null)"   # the extraction's tempo (track metadata, PR #56), else an old binary's vNNN
+  [ -n "$VBPM" ] || VBPM="$(for v in "$TRACK"/v[0-9][0-9][0-9]; do jget "$v/metadata.json" bpm 2>/dev/null; done | tail -1)"
   GJ="$TRACK/.pipeline/genre.json"
   if [ ! -s "$GJ" ] || ! grep -q '"audio_embedding"' "$GJ"; then   # a detector JSON without the embedding predates the kNN
     log "stage 1b: deep genre detection (CLAP)"
