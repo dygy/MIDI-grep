@@ -80,3 +80,7 @@ eval/datasets/genre_labels_auto.yaml
 
 # recorded engine one-shots of the palette drum machines (drum_pitch.py probe) - test and generator data, committed
 !scripts/python/data/drum_shots/*.wav
+
+# Machine-local helpers: the second-Mac runner (host names, Tailscale) and Playwright MCP scratch
+/tools/mac_b.sh
+/.playwright-mcp/
