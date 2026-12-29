@@ -108,6 +108,7 @@ def main():
 
         # Write results
         result = {
+            "duration": round(float(librosa.get_duration(y=y, sr=sr)), 2),
             "bpm": bpm,
             "bpm_confidence": bpm_confidence,
             "bpm_coarse": bpm_coarse,

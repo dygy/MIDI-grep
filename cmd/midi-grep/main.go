@@ -563,6 +563,7 @@ func runExtract(cmd *cobra.Command, args []string) error {
 	cfg.ChordMode = chordMode
 	cfg.BrazilianFunk = brazilianFunk
 	cfg.GenreOverride = genreOverride
+	cfg.DeepGenre = useDeepGenre
 	cfg.CodegenMode = codegenMode
 	cfg.UseCache = !noCache
 	cfg.StemQuality = stemQuality

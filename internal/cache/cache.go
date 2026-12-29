@@ -60,6 +60,14 @@ type TrackMetadata struct {
 	CachedAt time.Time `json:"cached_at"`
 }
 
+// AnalysisMetadata is what the Go extraction knows about a track once it has analysed it. Zero values are not written.
+type AnalysisMetadata struct {
+	BPM      float64
+	Key      string
+	Duration float64
+	GenreGo  string // the Go run's genre verdict; NOT `genre` (stage 1b's pipeline_helpers.py stamp owns that)
+}
+
 // NewStemCache creates a new stem cache in the repository's .cache directory
 func NewStemCache() (*StemCache, error) {
 	// Find repository root by looking for go.mod
@@ -478,6 +486,48 @@ func writeTrackMetadata(metaPath string, meta TrackMetadata) error {
 	}
 	for k, v := range fields {
 		merged[k] = v
+	}
+	data, err := json.MarshalIndent(merged, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := metaPath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, metaPath)
+}
+
+// UpdateAnalysisMetadata writes the extraction's bpm, key, duration and Go genre verdict into the track's metadata.json
+// (merged, like writeTrackMetadata). The stamp's keys (genre, genre_basis, bpm_decided, ...) are never touched, and once
+// a stamp exists (`bpm_method`: bpm is the refined tempo) neither are bpm/key/duration - the extraction's estimate must
+// not replace the refined one.
+func (c *StemCache) UpdateAnalysisMetadata(key string, a AnalysisMetadata) error {
+	return mergeAnalysisMetadata(filepath.Join(c.dir, key, "metadata.json"), a)
+}
+
+func mergeAnalysisMetadata(metaPath string, a AnalysisMetadata) error {
+	merged := map[string]any{}
+	if old, err := os.ReadFile(metaPath); err == nil {
+		if err := json.Unmarshal(old, &merged); err != nil {
+			merged = map[string]any{}
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("read %s: %w", metaPath, err)
+	}
+	if _, stamped := merged["bpm_method"]; !stamped {
+		if a.BPM > 0 {
+			merged["bpm"] = a.BPM
+		}
+		if a.Key != "" {
+			merged["key"] = a.Key
+		}
+		if a.Duration > 0 {
+			merged["duration"] = a.Duration
+		}
+	}
+	if a.GenreGo != "" {
+		merged["genre_go"] = a.GenreGo
 	}
 	data, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {

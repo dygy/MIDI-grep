@@ -183,6 +183,33 @@ def test_stamp_uses_latest_version_that_has_a_bpm(tmp_path):
     assert stamp_track_metadata(track)["bpm"] == 129.19921875
 
 
+# issue #13 — the Go extraction writes bpm/key/duration into the track metadata; the vNNN scrape is the fallback
+def test_stamp_reads_the_track_metadata_before_the_version_scrape(tmp_path):
+    from pipeline_helpers import stamp_track_metadata
+    track = _track(tmp_path, bpm=100.0, key="A major", style="trance")        # what the vNNN scrape would say
+    (track / "metadata.json").write_text(json.dumps(
+        {"title": "T", "bpm": 129.2, "key": "C# minor", "duration": 181.5, "genre_go": "brazilian_funk"}))
+    m = stamp_track_metadata(track)
+    assert m["bpm"] == 129.2 and m["key"] == "C# minor"              # track metadata won, not vNNN
+    assert m["style_heuristic"] == "trance"                                   # style still comes from vNNN
+    assert m["genre_go"] == "brazilian_funk"                                  # the Go verdict is kept, never `genre`
+    assert m["genre_basis"] != "go"
+
+
+def test_stamp_works_without_a_version_dir_when_the_track_metadata_has_a_bpm(tmp_path):
+    from pipeline_helpers import stamp_track_metadata
+    track = tmp_path / "t"; track.mkdir()
+    (track / "metadata.json").write_text(json.dumps({"bpm": 128.0, "key": "G minor"}))
+    m = stamp_track_metadata(track)
+    assert m["bpm"] == 128.0 and m["key"] == "G minor"
+
+
+def test_stamp_falls_back_to_the_version_scrape_for_an_older_binary(tmp_path):
+    from pipeline_helpers import stamp_track_metadata
+    m = stamp_track_metadata(_track(tmp_path))                                # title/url/video_id only
+    assert m["bpm"] == 129.19921875 and m["key"] == "C# minor"
+
+
 # review #7 — detector provenance comes from the detector JSON, not a hardcoded label
 def test_stamp_records_the_detectors_model_type(tmp_path):
     from pipeline_helpers import stamp_track_metadata

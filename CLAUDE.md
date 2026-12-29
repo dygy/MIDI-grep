@@ -470,6 +470,7 @@ All outputs are cached in `.cache/stems/{key}/` by URL or file hash:
 ├── bass.wav               # Separated bass stem
 ├── vocals.wav             # Separated vocals stem
 ├── .version               # Cache version (script hash)
+├── metadata.json          # track-level: title/url/video_id + (extraction) bpm, key, duration, genre_go; the stage-1b stamp adds genre/genre_basis/bpm_decided (the Go cache merges, never overwrites those)
 └── v001/                  # Version directory
     ├── output.strudel     # Strudel code
     ├── metadata.json      # BPM, key, style, notes, etc.
@@ -977,7 +978,7 @@ The editable pipeline calls `extract` only for stage 1 (`--render none --iterate
 | `--render` | Render audio to WAV (default: `auto`, use `none` to disable). **Always outputs stems** |
 | `--brazilian-funk` | Force Brazilian funk mode (auto-detected normally) |
 | `--genre` | Manual genre override (`brazilian_funk`, `brazilian_phonk`, `retro_wave`, `synthwave`, `trance`, `house`, `lofi`, `jazz`) |
-| `--deep-genre` | Use deep learning (CLAP) for genre detection (default: enabled, skipped when `--genre` is specified) |
+| `--deep-genre` | Run `detect_genre_dl.py` (CLAP) from the extract path (default: enabled, skipped when `--genre` is specified); a certain verdict replaces the BPM/note heuristics, an uncertain or failed one falls back to them with a warning |
 | `--iterate N` | AI-driven improvement iterations (default: 20) |
 | `--target-similarity` | Target similarity for --iterate (0.0-1.0, default: 0.99 = always run all iterations) |
 | `--ignore-gate-stop` | Keep iterating toward `--target-similarity` even after the eval-gate floor is cleared (disables the early-success stop; auto-reject + reporting stay on) |
