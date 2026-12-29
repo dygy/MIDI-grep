@@ -47,4 +47,6 @@ pyyaml>=6.0
 
 # YouTube download. Kept in the venv because the Homebrew yt-dlp lags for months and a stale build
 # fails every download with HTTP 403; the Go wrapper prefers scripts/python/.venv/bin/yt-dlp.
-yt-dlp>=2026.8.19
+# [default] pulls yt-dlp-ejs: since late 2026 YouTube's n-challenge needs it (plus deno/node on PATH), or every
+# audio format answers HTTP 403 (2026-12-29, venv rebuilt from this file could not download).
+yt-dlp[default]>=2026.12.12
