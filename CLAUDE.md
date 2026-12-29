@@ -525,6 +525,10 @@ script the Go code names exists. (The `loop` MCP server no longer has a `recorde
   written atomically only after every check passes (a failed render leaves no file); a network outage is waited out with backoff up to `MIDIGREP_RENDER_NET_WAIT_S` (default 1800 s); `samples("url")` rewritten to single quotes (this bundle's transpiler turns "…"
   into mini-notation); crashed pages retried ×3; fails loudly on unloaded sounds, silence, frame/onset
   count mismatch, truncated tails.
+- Render-quantum grid (2026-12-29, `alignPreFrames`): `.lfo` / `.env` run in worklets that read `currentTime`, which moves in 128-frame
+  quanta; a hap off the grid starts its LFO phase / envelope clock up to 127 frames late, and how late depended on where the
+  chunk's context origin sat (one window vs 2 s windows: max abs 2563 int16 for `.lfo`, 373 for `.env`). The origin (pre-roll +
+  duck guard, now 896 frames) is rounded onto the 128-frame grid, so chunking no longer changes modulators (0 / 1 LSB).
 - Speed (2026-10-29): every non-local GET (sample packs, site sample maps, GM soundfonts) is served from an on-disk cache
   `.cache/render-samples/` (`sample-cache.ts`; puppeteer request interception; keyed by URL, body stored by sha256, atomic
   renames; fresh for `MIDIGREP_RENDER_SAMPLE_CACHE_TTL_S` = 600 s, then a conditional GET (ETag/Last-Modified) renews or replaces

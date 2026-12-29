@@ -22,7 +22,7 @@ import * as path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { deterministicInitScript, PAGE_DETERMINISM_JS } from './determinism.js';
-import { retried, chunkMargins, TAIL_CHECK_S, Ring, analyzeWav, checkRender, closeAllWithin, planChunks, expectedFrames, floatToWav16, overlapAdd, sampleFailures, triggerArgs, prerollPlan, trimChunk, removeStaleOutput, commitOutput, isNetworkFailure, isOutageSampleFailure, isNetworkOutageFailure, netWaitBudgetS, nextNetWaitS, stallLimitS, watched, StallError, StepStats } from './offline-helpers.js';
+import { retried, chunkMargins, TAIL_CHECK_S, Ring, analyzeWav, checkRender, closeAllWithin, planChunks, expectedFrames, floatToWav16, overlapAdd, sampleFailures, triggerArgs, prerollPlan, alignPreFrames, quantumFrames, trimChunk, removeStaleOutput, commitOutput, isNetworkFailure, isOutageSampleFailure, isNetworkOutageFailure, netWaitBudgetS, nextNetWaitS, stallLimitS, watched, StallError, StepStats } from './offline-helpers.js';
 import { SampleCache } from './sample-cache.js';
 
 const SHIM = `const S = window.strudel;
@@ -443,7 +443,7 @@ async function main() {
         const { preCycle } = plan;
         // lead-in: superdough's duck() schedules its gain ramp with stop(t - 0.01), which throws for a ducking hap at context
         // time < 0.01 s (a pre-roll hap at the window start, or a kick at t = 0). The context starts a few ms earlier so no hap does.
-        const preFrames = plan.preFrames + Math.ceil(DUCK_GUARD_S * sampleRate);
+        const preFrames = alignPreFrames(startFrame, plan.preFrames) + quantumFrames(DUCK_GUARD_S, sampleRate); // both on the 128-frame render grid (alignPreFrames)
         const nextStart = ci + 1 < wins.length ? Math.floor((wins[ci + 1][0] / cps) * sampleRate) : total;
         const keep = nextStart - startFrame; // this chunk owns [startFrame, nextStart); later chunks re-trigger its ringing voices as pre-roll
         // the context ends fx seconds after the window: voices still sounding there are re-triggered by the next chunk, which renders their end

@@ -144,6 +144,26 @@ export function prerollPlan(b: number, startFrame: number, cps: number, sampleRa
   return { preCycle, preFrames };
 }
 
+/** Web Audio render quantum: an AudioWorklet's `currentTime` (and so a hap's first sample) only advances in blocks of this many frames. */
+export const RENDER_QUANTUM = 128;
+
+/**
+ * Pre-roll frames rounded UP to the render-quantum grid of the song: the chunk context's origin (song frame
+ * `startFrame - preFrames`) becomes a multiple of RENDER_QUANTUM, like the origin of a single-pass render (song frame 0).
+ * Worklet modulators (`.lfo` phase, `.env` clock) start at the first render quantum after the hap's `begin`, so a hap that
+ * is not on the grid starts up to 127 frames late; with the same grid in every chunk the lateness of a hap is the same in
+ * every chunk and in a render without chunks (before: LFO/env output depended on where the windows fell, max abs 2563 int16).
+ */
+export function alignPreFrames(startFrame: number, preFrames: number, quantum: number = RENDER_QUANTUM): number {
+  const r = (((startFrame - preFrames) % quantum) + quantum) % quantum;
+  return preFrames + r;
+}
+
+/** `seconds` in whole render quanta (rounded up). */
+export function quantumFrames(seconds: number, sampleRate: number, quantum: number = RENDER_QUANTUM): number {
+  return Math.ceil(Math.ceil(seconds * sampleRate) / quantum) * quantum;
+}
+
 /** From planar [L(len), R(len)] context audio keep `keep` frames after skipping `skip`, planar again. */
 export function trimChunk(f: Float32Array, len: number, skip: number, keep: number): Float32Array {
   const n = Math.max(0, Math.min(keep, len - skip)), out = new Float32Array(n * 2);
