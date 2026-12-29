@@ -582,6 +582,13 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
   seed / lead-fit answer from a calibration at another tempo. All 19 tracks pinned at their stamped tempo.
 - [x] **(PR #54) Disk preflight prunes the shortfall:** a cache under its budget on a disk short of a run's need is
   pruned by the shortfall (the 2026-11-18 batch stopped with 3.8 GB regenerable on disk); still refuses when only stems remain.
+- [x] **(PR #56) Extract: CLAP genre, track metadata, no LLM in stage 1** (closes #12, #13): `--deep-genre` runs the CLAP
+  detector (a certain verdict replaces the BPM window); Go writes bpm/key/duration/`genre_go` into the track metadata.json;
+  `--codegen none` - stage 1 loaded mistral-small (~14 GB) beside Demucs and ran the 24 GB Mac out of RAM (2026-12-29);
+  `yt-dlp[default]` for YouTube's n-challenge (a rebuilt venv got 403 on every download).
+- [x] **(PR #57) Stage 8 reuses stage 7's analysis** (closes #14) when the inputs are byte-identical (provenance block in every compare JSON).
+- [x] **(PR #58) `.lfo` / `.env` independent of chunk windows:** chunk origins on the 128-frame render grid (max abs 2563 -> 0 int16).
+- [x] **(PR #59) Doctor launches the renderer's Chromium:** Node 26 + puppeteer 22 unzip left a 180 KB app; repaired with `ditto`.
 
 ### Open
 
