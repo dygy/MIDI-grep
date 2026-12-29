@@ -307,7 +307,7 @@ not a fixed 300 Hz. `AC_MSOLO=off` skips it.
 
 **Autopilot (2026-11-08, `scripts/python/autopilot.py`; owner: "the orchestrator is too dumb, absolutely unreliable"):**
 `autopilot.py run` is how improvement batches run - not hand-picked tracks. One batch (one at a time, `autopilot.pid`):
-the environment doctor (`doctor.py --fix`: venv imports, Node build, the renderer's Chromium (`~/.cache/puppeteer`), ffmpeg, `bin/clickhouse` on `.clickhouse/db` -
+the environment doctor (`doctor.py --fix`: venv imports, Node build, the renderer's Chromium (`~/.cache/puppeteer`; it must LAUNCH - on Node 26 puppeteer's unzip left a 180 KB app, so a truncated build is removed, reinstalled, and unpacked with `ditto` if puppeteer truncates it again), ffmpeg, `bin/clickhouse` on `.clickhouse/db` -
 without it calibration memory silently returns nothing and every calibration starts cold -, `bin/midi-grep`, disk
 preflight, RAM, Ollama) repairs what it can or stops the batch with the reason; QUEUE = non-reference tracks whose newest
 piece fails its floor or carries a RED tempo flag, worst deficit first (`autopilot.py queue` prints it); each track runs,
