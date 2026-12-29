@@ -226,6 +226,21 @@ def test_a_regressing_split_step_still_counts():
     assert CL.next_step(rows, cap=6, patience=2, n=0.005)[0] == "STOP"
 
 
-def test_split_steps_are_still_bounded_by_the_cap():
-    rows = [_r("cal1", 0.796, K0)] + [_r(f"cal{i}", 0.796, _knobs(k8=str(i / 10)), f"cal{i - 1}") for i in range(2, 7)]
-    assert CL.next_step(rows, cap=6, patience=2, n=0.005) == ("STOP", "iteration cap 6 reached")
+def test_split_steps_are_still_bounded_by_max_iters():
+    m = CL.MAX_ITERS
+    rows = [_r("cal1", 0.796, K0)] + [_r(f"cal{i}", 0.796, _knobs(k8=str(i / 10)), f"cal{i - 1}") for i in range(2, m)]
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "CONTINUE"
+    rows.append(_r(f"cal{m}", 0.796, _knobs(k8="0.95"), f"cal{m - 1}"))
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "STOP"
+
+
+def test_flat_split_steps_do_not_spend_the_warm_cap():
+    # SOLTEIRA synth rerun 2026-12-29: warm cap 3, three --sub-up steps (0.255 -> 0.361 -> 0.826), all flat; the loop
+    # stopped with brightness 0.57 because the split steps filled the cap.
+    rows = [_r("cal1", 0.810, _knobs(k8="0.255")), _r("cal2", 0.813, _knobs(k8="0.361"), "cal1"),
+            _r("cal3", 0.8135, _knobs(k8="0.826"), "cal2")]
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "CONTINUE"
+    rows.append(_r("cal4", 0.812, _knobs(k8="0.826", k3="5000"), "cal3"))
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "CONTINUE"     # 2 counted of 3
+    rows.append(_r("cal5", 0.811, _knobs(k8="0.826", k3="7000"), "cal4"))
+    assert CL.next_step(rows, cap=3, patience=2, n=0.005)[0] == "STOP"

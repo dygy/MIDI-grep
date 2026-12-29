@@ -155,20 +155,22 @@ def next_step(rows: list[Row], cap: int, patience: int, n: float, promise: float
     cap = effective_cap(rows, cap, promise, n)
     best = select(rows, n)
     stall = 0
+    free = 0        # flat split steps: they spend neither PATIENCE nor the cap (only MAX_ITERS bounds them)
     for i in range(len(rows)):
         prev_best = select(rows[:i], n) if i else None
         if i == 0 or improves(rows[i], prev_best, n):
             stall = 0
         elif split_only(rows[i], rows) and not improves(prev_best, rows[i], n):
+            free += 1
             # A split step holds every other lever, so a flat one says nothing about them: it does not count toward
             # PATIENCE (SOLTEIRA synth 2026-12-29: cal2/cal3 moved only --sub-up, both flat, the loop stopped with the lead
             # low-pass at 3500 Hz and no hats - brightness 0.56 vs >= 0.94 on the references; those two levers by hand
-            # gave 0.85 and overall +0.016). A regressing split step still counts; MAX_ITERS still bounds the loop.
-            pass
+            # gave 0.85 and overall +0.016). The warm-start cap counts it neither (the rerun: cap 3, three split steps,
+            # brightness still 0.57). A regressing split step still counts; MAX_ITERS still bounds the loop.
         else:
             stall += 1
-    if len(rows) >= cap:
-        return ("STOP", f"iteration cap {cap} reached")
+    if len(rows) >= MAX_ITERS or len(rows) - free >= cap:
+        return ("STOP", f"iteration cap {cap} reached" + (f" ({free} flat split steps not counted)" if free else ""))
     if stall >= patience:
         return ("STOP", f"no improvement beyond noise {n:g} for {stall} consecutive steps")
     last = rows[-1]
