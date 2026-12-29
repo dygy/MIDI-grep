@@ -159,7 +159,9 @@ def build(track: Path, out: Path, bpm: float, nbars: int, bass_f0: Path, steps: 
         link, target = out / name, (track / name).resolve()
         if link.is_symlink() or link.exists():
             link.unlink()
-        link.symlink_to(target)
+        # Relative: the cache is copied to other machines (tools/mac_b.sh) and an absolute link dangles there - the
+        # 2026-12-29 SOLTEIRA run on the second Mac lost melodic.wav and generated the lead unmeasured (cal1 0.787 vs 0.814).
+        link.symlink_to(os.path.relpath(target, out.resolve()))
     BR.measure(out / "bass.wav", out / ".pipeline" / "bass_f0.json")
     rec.write_text(json.dumps(summary))
     return summary

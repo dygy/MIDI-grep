@@ -85,6 +85,10 @@ def test_the_808_in_the_drums_stem_moves_to_the_bass_only_where_the_bass_is_sile
     # the view reads the track's other stems and has its own bass f0 track
     assert (view / "melodic.wav").resolve() == (d / "melodic.wav").resolve()
     assert (view / "instrumental.wav").is_symlink()
+    # relative links: the cache is copied to another machine (tools/mac_b.sh), where an absolute one dangles
+    import os
+    for name in ("melodic.wav", "instrumental.wav"):
+        assert not os.path.isabs(os.readlink(view / name)), name
     assert BR.Register.load(view / ".pipeline" / "bass_f0.json").window()
 
 
