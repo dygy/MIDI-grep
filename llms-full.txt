@@ -17,6 +17,10 @@ Go orchestrates; Python is the brain (analysis + ALL Strudel codegen). **Go does
 Product path: `scripts/editable-pipeline.sh` → `generate_dynamic_strudel.py` (no LLM) + `auto-calibrate.sh`. The LLM codegen
 below belongs to `midi-grep extract`.
 
+Grid phase (`scripts/python/grid_view.py`): the generator measures on a view of stems/MIDI/bass f0 with the drum hits'
+grid phase removed and plays every voice `.late()` by it, so a song whose beat does not start at t = 0 is not rounded to
+either neighbouring 16th (summary field `grid_offset_s`).
+
 ## 2. Pipelines
 
 ### Standard (note transcription) — piano/melodic
