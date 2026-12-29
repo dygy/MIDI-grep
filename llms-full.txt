@@ -19,7 +19,8 @@ below belongs to `midi-grep extract`.
 
 Grid phase (`scripts/python/grid_view.py`): the generator measures on a view of stems/MIDI/bass f0 with the drum hits'
 grid phase removed and plays every voice `.late()` by it, so a song whose beat does not start at t = 0 is not rounded to
-either neighbouring 16th (summary field `grid_offset_s`).
+either neighbouring 16th (summary field `grid_offset_s`). `calibrate_loop.next_step`: a flat step that moved only `--sub-up` spends
+neither PATIENCE nor the warm-start cap (MAX_ITERS still bounds it). The stage-3c view's links to the track's stems are relative.
 
 ## 2. Pipelines
 

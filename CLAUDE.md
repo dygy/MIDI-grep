@@ -240,7 +240,13 @@ slots were phase-corrected (`.late()`), so drums and pitched voices also sounded
 measures everything on a temporary view of stems / MIDI / bass f0 with the drum hits' phase removed and plays EVERY
 voice `.late()` by it; stem attacks are detected on the whole stem and shifted (`StemEvidence.shift`: cut audio hides
 its first attack and re-scales the onset detector). Same knobs, offline renders: sample-instrument 0.814 -> 0.829,
-synth 0.796 -> 0.810, mix onset_f1 0.69 -> 0.75 / 0.63 -> 0.75.
+synth 0.796 -> 0.810, mix onset_f1 0.69 -> 0.75 / 0.63 -> 0.75. Calibrated (mac-b, 2026-12-29): SOLTEIRA sample-instrument
+0.814 / 0.812 -> 0.837 / 0.840 (FAIL, floor 0.85), synth 0.797 / 0.815 -> 0.826 / 0.842; the four references within
+calibration noise of main (Regime, Dumb Blond Bitches synth higher). With it `calibrate_loop.next_step`: a step that moved
+ONLY the sub/bass split (`--sub-up`) and is flat spends neither PATIENCE nor the warm-start cap (two/three such steps had
+stopped SOLTEIRA synth with lead-lpf 3500 and brightness 0.57); a regressing one counts, MAX_ITERS bounds them.
+The stage-3c view links the track's other stems RELATIVELY (`stem_repair.py`): an absolute link dangled on the second
+Mac and the lead was generated without its melodic measurements (cal1 0.787 instead of 0.829).
 
 **Loudness stage (2026-10-20, `scripts/python/mix_dynamics.py`, run by `auto-calibrate.sh` after BEST):** the score is
 level-invariant (`compare_audio.rms_normalize`), so renders sat 6-13 dB under the mastered instrumental with crest
