@@ -51,3 +51,37 @@ def test_missing_clickhouse_fails_loudly_instead_of_cold_starting(monkeypatch, t
     monkeypatch.setattr(DR, "ROOT", tmp_path)
     status, detail = DR.check_clickhouse(fix=False)
     assert status == "FAIL" and "cold starts" in detail
+
+
+def test_truncated_browser_install_is_unpacked_with_ditto(monkeypatch, tmp_path):
+    """Regression 2026-12-29: on Node 26 puppeteer's unzip left a 180 KB Chromium with no Frameworks; the path existed,
+    so the old probe said ok and every render would have failed. Now the probe launches it; --fix removes the broken
+    build, reinstalls, and when puppeteer truncates it again unpacks the Chrome for Testing archive with ditto."""
+    build = tmp_path / "chrome" / "mac_arm-127.0.6533.88"
+    exe = build / "chrome-mac-arm64" / "Chrome.app" / "Contents" / "MacOS" / "Chrome"
+    broken = _cp(1, err=f"Chromium at {exe} does not launch (a truncated install?): x\nBROKEN_INSTALL={exe}")
+    probes = iter([broken, broken, _cp(0, out=str(exe))])
+    ran = []
+
+    def fake_run(cmd, cwd=None, timeout=None):
+        cmd = list(map(str, cmd))
+        if "renderer.py" in " ".join(cmd):
+            return next(probes)
+        ran.append(cmd[0])
+        if cmd[0] == "npx":   # puppeteer recreates the (truncated) build dir
+            (build / "chrome-mac-arm64").mkdir(parents=True, exist_ok=True)
+        if cmd[0] == "curl":
+            assert cmd[-1] == ("https://storage.googleapis.com/chrome-for-testing-public/127.0.6533.88/mac-arm64/"
+                               "chrome-mac-arm64.zip")
+        return _cp(0)
+    monkeypatch.setattr(DR, "_run", fake_run)
+    monkeypatch.setattr(DR.shutil, "which", lambda name: f"/usr/bin/{name}")
+    status, detail = DR.check_browser(fix=True)
+    assert status == "fixed" and "ditto" in detail
+    assert ran == ["npx", "curl", "ditto"]
+
+
+def test_broken_install_dir_is_the_puppeteer_build():
+    exe = "/h/.cache/puppeteer/chrome/mac_arm-127.0.6533.88/chrome-mac-arm64/X.app/Contents/MacOS/X"
+    assert DR._broken_install(f"msg\nBROKEN_INSTALL={exe}") == Path("/h/.cache/puppeteer/chrome/mac_arm-127.0.6533.88")
+    assert DR._broken_install("Chromium for the renderer is not installed") is None

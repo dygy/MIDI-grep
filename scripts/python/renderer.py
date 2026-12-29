@@ -80,13 +80,29 @@ def browser_path() -> Path | None:
     return exe if exe and exe.exists() else None
 
 
+def browser_launches(timeout: int = 90) -> tuple[bool, str]:
+    """(launched, detail): puppeteer starts the Chromium and reports its version. A path that exists is not a browser:
+    on Node 26 puppeteer 22's unzip left a 180 KB app with no Frameworks (2026-12-29) and every render would fail."""
+    js = ("import('puppeteer').then(async m => { const b = await m.default.launch({headless: true}); "
+          "console.log(await b.version()); await b.close(); }).catch(e => { console.error(String(e)); process.exit(1); })")
+    try:
+        r = subprocess.run(["node", "-e", js], cwd=NODE_DIST.parent, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, f"did not start within {timeout} s"
+    except OSError as exc:
+        return False, str(exc)
+    if r.returncode == 0:
+        return True, r.stdout.strip()
+    return False, (r.stderr.strip().splitlines() or ["launch failed"])[0][:200]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Which Strudel renderer is selected (MIDIGREP_RENDERER)")
     ap.add_argument("what", choices=("name", "script", "busy-pattern", "needs-device", "bundle", "master-bus", "browser"),
                     help="name: offline|blackhole; script: absolute path of the renderer .js; busy-pattern: pgrep -f "
                          "regex of live capture processes; needs-device: exit 0 when renders need BlackHole, else 1; "
                          "bundle: the engine bundle path; master-bus: exit 0 when that engine has setMasterLimiter/Compressor; "
-                         "browser: the Chromium path, exit 1 when it is not installed")
+                         "browser: the Chromium path, exit 1 when it is not installed or does not launch")
     what = ap.parse_args(argv).what
     try:
         if what == "name":
@@ -102,6 +118,11 @@ def main(argv: list[str] | None = None) -> int:
             if exe is None:
                 print("Chromium for the renderer is not installed: (cd scripts/node && npx puppeteer browsers install chrome)",
                       file=sys.stderr)
+                return 1
+            ok, detail = browser_launches()
+            if not ok:
+                print(f"Chromium at {exe} does not launch (a truncated install?): {detail}", file=sys.stderr)
+                print(f"BROKEN_INSTALL={exe}", file=sys.stderr)
                 return 1
             print(exe)
         elif what == "master-bus":

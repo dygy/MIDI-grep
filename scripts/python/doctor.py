@@ -84,19 +84,70 @@ def check_node(fix: bool) -> tuple[str, str]:
     return ("fixed", "npm install + build") if dist.exists() else ("FAIL", "build produced no dist")
 
 
+def _broken_install(stderr: str) -> Path | None:
+    """The puppeteer build dir (``.../chrome/<platform>-<version>``) of a Chromium that exists but does not launch."""
+    for line in stderr.splitlines():
+        if line.startswith("BROKEN_INSTALL="):
+            exe = Path(line.split("=", 1)[1])
+            for d in exe.parents:
+                if d.parent.name == "chrome" and "-" in d.name:
+                    return d
+    return None
+
+
+def _cft_zip_url(build: Path) -> str | None:
+    """Chrome for Testing archive of a puppeteer build dir (``mac_arm-127.0.6533.88/chrome-mac-arm64``)."""
+    version = build.name.split("-", 1)[1]
+    sub = next((c.name for c in build.iterdir() if c.is_dir() and c.name.startswith("chrome-")), None) \
+        if build.is_dir() else None
+    if not sub:
+        return None
+    plat = sub[len("chrome-"):]
+    return f"https://storage.googleapis.com/chrome-for-testing-public/{version}/{plat}/{sub}.zip"
+
+
+def _unpack_with_ditto(build: Path) -> str:
+    """Download the build's archive and unpack it with macOS ditto (keeps the framework symlinks puppeteer's unzip
+    loses on Node 26). Returns '' on success, else the reason."""
+    url = _cft_zip_url(build)
+    if not url or not shutil.which("ditto") or not shutil.which("curl"):
+        return "no archive URL / ditto / curl"
+    zpath = build.parent / (build.name + ".zip")
+    d = _run(["curl", "-sSfL", "-o", str(zpath), url], timeout=1800)
+    if d.returncode != 0:
+        return f"download {url}: {d.stderr.strip()[-200:]}"
+    shutil.rmtree(build, ignore_errors=True)
+    build.mkdir(parents=True)
+    x = _run(["ditto", "-x", "-k", str(zpath), str(build)], timeout=900)
+    zpath.unlink(missing_ok=True)
+    return "" if x.returncode == 0 else f"ditto: {x.stderr.strip()[-200:]}"
+
+
 def check_browser(fix: bool) -> tuple[str, str]:
     py = str(VENV_PY) if VENV_PY.exists() else sys.executable
-    probe = lambda: _run([py, str(SP / "renderer.py"), "browser"], timeout=120)   # noqa: E731
+    probe = lambda: _run([py, str(SP / "renderer.py"), "browser"], timeout=240)   # noqa: E731
     p = probe()
     if p.returncode == 0:
         return "ok", p.stdout.strip()[-120:]
-    why = (p.stderr.strip().splitlines() or ["renderer browser missing"])[-1]
+    lines = [ln for ln in p.stderr.strip().splitlines() if not ln.startswith("BROKEN_INSTALL=")]
+    why = (lines or ["renderer browser missing"])[-1]
     if not fix:
         return "FAIL", why
+    broken = _broken_install(p.stderr)
+    if broken is not None:
+        shutil.rmtree(broken, ignore_errors=True)   # puppeteer skips a build dir that exists, broken or not
     i = _run(["npx", "puppeteer", "browsers", "install", "chrome"], cwd=NODE, timeout=1800)
     p = probe()
-    return ("fixed", f"{why} -> npx puppeteer browsers install chrome") if p.returncode == 0 else \
-        ("FAIL", f"{why}; install: {(i.stderr or i.stdout).strip()[-200:]}")
+    if p.returncode == 0:
+        return "fixed", f"{why} -> npx puppeteer browsers install chrome"
+    broken = _broken_install(p.stderr)
+    if broken is not None:
+        err = _unpack_with_ditto(broken)
+        p = probe()
+        if p.returncode == 0:
+            return "fixed", f"{why} -> unpacked with ditto (puppeteer's install was truncated)"
+        return "FAIL", f"{why}; ditto fallback: {err or p.stderr.strip()[-200:]}"
+    return "FAIL", f"{why}; install: {(i.stderr or i.stdout).strip()[-200:]}"
 
 
 def check_ffmpeg(_fix: bool) -> tuple[str, str]:
