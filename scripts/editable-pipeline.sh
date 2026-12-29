@@ -16,7 +16,8 @@
 #   6 host             upload_r2.py (--r2) | local CORS server on :5555 (--local)
 #   7 generate+calib.  auto-calibrate.sh (sample-instrument), then auto-calibrate.sh --mode synth
 #                      (start = the sample-instrument BEST knobs when present; own env correction)
-#   8 score + gate     compare_audio.py -d <whole-bar seconds> --strudel ; eval/gate.py ; editability_check.py
+#   8 score + gate     compare_audio.py -d <whole-bar seconds> --strudel --reuse-from best.cmp.json (stage 7's analysis when the inputs are
+#                      byte-identical; the editability verdict is stamped in its JSON) ; eval/gate.py
 #   9 promote          pipeline_helpers.py promote -> vNNN/{output.strudel,render.wav,comparison.json,metadata.json}
 #  9b eq profile       eq_profile.py <track> <vNNN> -> one `// @eq-profile {json}` line in the promoted output.strudel + vNNN/eq_profile.json
 #                      (the owner's Strudel player EQ; failure logged, never fatal)
@@ -561,13 +562,20 @@ score_and_promote() {
     3) log "stage 8: no control track (no other $GENRE reference track in the cache)";;
     *) die "stage 8: control lookup FAILED (rc=$control_rc) - fix eval/datasets/reference_tracks.yaml; not scoring without the chance check";;
   esac
-  local cmp_rc=0
+  # Stage 7 already analysed this very wav (best.cmp.json: same instrumental, same -d window, same control). compare_audio
+  # reuses that analysis only when its provenance (file bytes, window, control, compare code version) equals this call's,
+  # else it analyses as before. The editability verdict is stamped by this same call - no second editability_check run.
+  local cmp_rc=0 reuse_arg=()
+  [ -s "$W/best.cmp.json" ] && reuse_arg=(--reuse-from "$W/best.cmp.json")
   "$PY" "$SP/compare_audio.py" "$INSTRUMENTAL" "$WAV" -d "$COMPARE_SECONDS" -j --strudel "$STR" -o "$CJ" \
-    ${control_arg[@]+"${control_arg[@]}"} \
+    ${reuse_arg[@]+"${reuse_arg[@]}"} ${control_arg[@]+"${control_arg[@]}"} \
     >"$W/compare.stdout" 2>"$W/compare.stderr" || cmp_rc=$?
   [ -s "$CJ" ] || die "stage 8 compare_audio wrote no comparison.json for $mode (rc=$cmp_rc, see $W/compare.stderr)"
+  grep -h '^compare: ' "$W/compare.stderr" | sed 's/^/stage 8: /' >&2 || true
+  # editability = the verdict compare_audio stamped into the JSON (same detector; a replay writes {"editability":"fail",
+  # "comparison":null} and exits 3, is never scored). edit_rc keeps editability_check.py's 0 pass / 1 fail.
   local edit_rc=0 gate_rc=0
-  "$PY" "$SP/editability_check.py" "$STR" --json >"$W/editability.json" 2>&1 || edit_rc=$?
+  [ "$(jget "$CJ" editability)" = pass ] || edit_rc=1
   # Spec 004 §2.3 (amended 2026-10-29): a genre with no measured floor AND >= 2 owner-labelled tracks gets one from THIS run (measured − margin),
   # never typed by hand; brazilian_funk already has floors, so this is a no-op for it.
   local vdir_planned; vdir_planned="$("${PH[@]}" next-version "$TRACK")"   # the dir stage 9 will promote into

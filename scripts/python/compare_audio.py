@@ -15,6 +15,7 @@ import sys
 from scipy import signal
 from scipy.spatial.distance import cosine
 
+import compare_reuse   # provenance of an analysis + --reuse-from (issue #14)
 import compare_cache   # on-disk cache of the reference side (original / --control); MIDIGREP_COMPARE_CACHE=0 bypasses
 
 # Global flag for quiet mode (suppress status messages to stdout)
@@ -2418,6 +2419,11 @@ def main():
                             '(replay) detector FIRST: on fail writes {"editability":"fail", '
                             '"comparison":null,...} and exits 3 without scoring; on pass stamps '
                             'generation_mode/editability into the results JSON.')
+    parser.add_argument('--reuse-from', default=None, metavar='PATH',
+                       help='A results JSON of an earlier compare (e.g. the calibration loop\'s best.cmp.json). Its analysis '
+                            'is reused only when its provenance (original / rendered / control bytes, -d, --config, '
+                            'compare code version) equals this call\'s; otherwise the analysis is computed as usual. '
+                            'The editability verdict is always computed fresh from --strudel.')
     parser.add_argument('-o', '--output', default=None, metavar='PATH',
                        help='Write the results JSON (or the editability-fail payload) to this path')
 
@@ -2550,11 +2556,28 @@ def main():
         parser.print_help()
         sys.exit(1)
 
-    results = compare_audio(args.original, args.rendered, args.duration, args.config,
-                            control_path=args.control)
+    wanted = None
+    try:
+        wanted = compare_reuse.build(args.original, args.rendered, args.duration, args.control, args.config)
+    except OSError:
+        pass   # unreadable input: compare_audio reports it below exactly as before
+    results = None
+    reused = False
+    if args.reuse_from and wanted:
+        results, why = compare_reuse.try_reuse(args.reuse_from, wanted)
+        reused = results is not None
+        if reused:
+            print(f"compare: REUSED the analysis in {args.reuse_from} ({why})", file=sys.stderr)
+        else:
+            print(f"compare: not reusing {args.reuse_from} ({why}); analysing", file=sys.stderr)
+    if results is None:
+        results = compare_audio(args.original, args.rendered, args.duration, args.config,
+                                control_path=args.control)
 
     if results is None:
         sys.exit(1)
+    if wanted:
+        compare_reuse.stamp(results, wanted, reused_from=args.reuse_from if reused else None)
     stamp_editability(results)  # spec 003 keys ride along on every write/print below
     if args.output:
         save_comparison_json(results, args.output)

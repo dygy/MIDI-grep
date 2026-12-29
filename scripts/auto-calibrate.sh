@@ -61,9 +61,12 @@
 # from the nearest same-genre track = 3 renders; a recorded 'palette' answer for the current code version = no renders.
 # --no-lead-fit / AC_LEAD_FIT=0 skip it. A kept fit is written to <workdir>/best.leadsynth.json and baked into best.strudel.
 #
-# Requires: BlackHole device + Multi-Output selected (see CLAUDE.md preflight), node recorder
-# built (scripts/node/dist), the sample pack + bass/lead MIDI present in <stems>/sample_pack,
-# and the instruments samples.json already hosted (R2) so Strudel can fetch it.
+# Requires: the node renderer built (scripts/node: npm install && npm run build; the default offline renderer needs only
+# that + its Chromium, see scripts/python/renderer.py - MIDIGREP_RENDERER=blackhole additionally needs the BlackHole device
+# + a Multi-Output Device selected, see CLAUDE.md preflight), the sample pack + bass/lead MIDI present in
+# <stems>/sample_pack, and the instruments samples.json already hosted so Strudel can fetch it.
+# Every compare it runs (best.cmp.json included) carries a `provenance` block (compare_reuse.py): editable-pipeline.sh
+# stage 8 reuses best.cmp.json's analysis when the inputs are byte-identical, instead of analysing best.wav again.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Tool paths are overridable via env (tests point them at stubs); defaults are the real ones.
