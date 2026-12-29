@@ -340,3 +340,14 @@ def test_a_bass_stem_without_notes_gets_no_instrument_and_does_not_stop_the_run(
     assert f"train {SLUG}_lead" in calls(repo) and "instruments" in calls(repo), r.stderr
     assert "no bass part (bass.mid has no notes)" in r.stderr
     assert any(c.startswith("auto-calibrate") for c in calls(repo)), r.stderr   # the run reached stage 7
+
+
+# --- 2026-12-29: complete stems but no analysis anywhere ----------------------------------------------------------
+def test_stems_without_an_analysed_bpm_rerun_stage_1_from_the_recorded_url(repo):
+    # An extraction killed after Demucs (the Mac ran out of RAM) left all stems and a metadata.json with only
+    # title/url: stage 1 skipped, stage 1b found no bpm in the track metadata nor in any vNNN and the stamp died.
+    (repo.track / "metadata.json").write_text(json.dumps({"title": TITLE, "url": "https://youtu.be/VID123abc"}))
+    r = run(repo, "--local", "--mode", "synth")
+    assert "stage 1: extract stems + analysis" in r.stderr, r.stderr[-1500:]
+    assert "stage 1 skip" not in r.stderr
+
