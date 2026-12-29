@@ -589,6 +589,8 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #57) Stage 8 reuses stage 7's analysis** (closes #14) when the inputs are byte-identical (provenance block in every compare JSON).
 - [x] **(PR #58) `.lfo` / `.env` independent of chunk windows:** chunk origins on the 128-frame render grid (max abs 2563 -> 0 int16).
 - [x] **(PR #59) Doctor launches the renderer's Chromium:** Node 26 + puppeteer 22 unzip left a 180 KB app; repaired with `ditto`.
+- [x] **(PR #61) Stage 1 reruns when the stems carry no analysed bpm** (an extraction killed mid-run left none).
+- [x] **(PR #63) Every voice on the song's beat grid; flat split steps spend no loop budget; relative stage-3c links:** SOLTEIRA sample-instrument 0.814 -> 0.837 (FAIL 0.85), synth 0.797 -> 0.826; references within noise.
 
 ### Open
 
