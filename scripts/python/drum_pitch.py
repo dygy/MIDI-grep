@@ -8,7 +8,8 @@ render's drums chroma fell behind the real drums' (swapping the stem drums in li
 It is not bass bleed: the bass stem's peak at the same hits sits elsewhere and 5-10x lower.
 
 So each hit's tail pitch is MEASURED on the stem and compared with the one-shot's own tail pitch measured the same way;
-the ratio is what `generate_hybrid_strudel.build_detected_drums` writes as a parallel `.speed()` pattern. A hit whose
+the ratio is what `generate_hybrid_strudel.build_detected_drums` writes as a parallel `.speed()` pattern (an extracted
+one-shot's hits are then all chosen by spectrum match among measured pitches, see ``hit_ratios``). Before that match a hit whose
 pitch cannot be read (no clear tonal peak, a tail cut short by the next hit, two reads that disagree) gets ratio 1
 - the one-shot as it is - never a pitch the stem does not sound.
 
@@ -102,6 +103,12 @@ def hit_ratios(y: np.ndarray, sr: int, hits: list[dict], cls: str, shot: np.ndar
     whose two half-window reads agree to within median + 3 robust-sigma of the stem's own disagreement (a quarter-tone at least). Empty when the one-shot
     has no readable tail of its own (nothing to compare against).
 
+    For an extracted one-shot every *cls* hit is then CHOSEN among the pitches the stem was measured at (that common
+    reading, the one-shot as it is, and every pitch at least four clean reads share) by which resampled one-shot's
+    spectrum matches the hit best (``_choose_by_match``). Why: the merge above calls the whole spread of readings
+    noise when most hits are unreadable, so a second tuned pitch was merged away - Sem Aliança no Dedo: 301 of 321
+    kicks written as the one-shot's 47.7 Hz while whole sections sit at 53 Hz (drums chroma there -0.05).
+
     ``fill``: every other *cls* hit is written at the class's most common reading too. For a LIBRARY one-shot (synth mode's
     drum machine) "as it is" is a pitch the stem never sounds - the reason a hit is left at ratio 1 holds only for a
     one-shot cut from this stem. The unread hits are the same kick: Tatuagem No Pescoço synth, 122 of 236 hits read (all
@@ -141,6 +148,48 @@ def hit_ratios(y: np.ndarray, sr: int, hits: list[dict], cls: str, shot: np.ndar
         for h in hits:
             if h["type"] == cls:
                 out.setdefault(h["time"], float(2 ** (centre / 12)))
+        return out
+    clean = [st[r["time"]] for r in ok if r["time"] in st and r["dis"] <= QUARTER_TONE]
+    modes: list[float] = []
+    for s in sorted(clean, key=lambda s: -sum(abs(s - o) <= QUARTER_TONE for o in clean)):
+        if sum(abs(s - o) <= QUARTER_TONE for o in clean) >= 4 and all(abs(s - m) > 2 * QUARTER_TONE for m in modes):
+            modes.append(s)
+    cands = list(dict.fromkeys([1.0, float(2 ** (centre / 12))] + [float(2 ** (m / 12)) for m in modes]))
+    return {**out, **_choose_by_match(y, sr, hits, cls, shot, cands, out)}
+
+
+def _choose_by_match(y: np.ndarray, sr: int, hits: list[dict], cls: str, shot: np.ndarray,
+                     cands: list[float], own: dict[float, float]) -> dict[float, float]:
+    """{hit time -> the candidate ratio whose resampled one-shot has the closest low-band magnitude spectrum (cosine) to
+    the stem over the hit} - the candidates being *cands* plus the hit's *own* reading; the hit ending at the next non-hat hit. A whole-hit template needs no single readable
+    pitch, so it also decides hits whose tail glides or carries two tones. Ties keep the earlier candidate."""
+    from scipy.signal import resample
+
+    def spec(seg: np.ndarray) -> np.ndarray:
+        sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), NFFT_PAD))
+        fr = np.fft.rfftfreq(NFFT_PAD, 1.0 / sr)
+        v = sp[(fr >= BAND_HZ[0]) & (fr <= BAND_HZ[1])]
+        return v / (np.linalg.norm(v) + 1e-12)
+
+    low = np.array(sorted(h["time"] for h in hits if h["type"] in ("bd", "sd")))
+    shots: dict[tuple[float, int], np.ndarray] = {}
+    out: dict[float, float] = {}
+    for t in sorted(h["time"] for h in hits if h["type"] == cls):
+        nxt = low[low > t + 1e-3]
+        n = len(shot) if not nxt.size else min(len(shot), int((nxt[0] - t) * sr))
+        seg = y[int(t * sr): int(t * sr) + n]
+        n = len(seg)
+        if n < 1024:          # too short to hold a low-band spectrum
+            continue
+        hit = spec(seg)
+        choices = cands + [own[t]] if t in own and own[t] not in cands else cands
+        scores = []
+        for r in choices:
+            if (r, n) not in shots:
+                x = resample(shot, max(64, int(len(shot) / r)))[:n]
+                shots[r, n] = spec(np.pad(x, (0, n - len(x))))
+            scores.append(float(hit @ shots[r, n]))
+        out[t] = choices[int(np.argmax(scores))]
     return out
 
 

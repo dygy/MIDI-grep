@@ -69,6 +69,29 @@ def test_untuned_stem_writes_no_ratio_that_differs_from_one():
     assert all(v == 1.0 for v in r.values()), r
 
 
+def test_a_second_tuned_pitch_survives_a_noisy_majority():
+    """Sem Aliança no Dedo (`sample-chroma`): 56 of 321 kicks read cleanly (53/56 Hz), the rest glide so their two half
+    windows disagree and their readings scatter; the scatter became the "noise" every hit was merged by, and 301 kicks
+    played the one-shot's own 47.7 Hz - a semitone or more off the section they sit in (drums chroma -0.05)."""
+    rng = np.random.default_rng(1)
+    y = np.zeros(int(SR * 41), dtype=np.float32)
+    hits, clean = [], []
+    for k in range(40):
+        t0 = 0.2 + k * 1.0
+        if k % 3 == 0:
+            x = _kick(F_UP)
+            clean.append(t0)
+        else:                                   # the tail moves inside the hit: no single readable pitch
+            f1, f2 = F_BASE * 2 ** (rng.uniform(-5, 1) / 12), F_BASE * 2 ** (rng.uniform(4, 9) / 12)
+            x = _kick(f1)
+            x[len(x) * 2 // 3:] = _kick(f2)[len(x) * 2 // 3:]
+        y[int(t0 * SR): int(t0 * SR) + len(x)] += x
+        hits.append({"time": t0, "type": "bd"})
+    r = DP.hit_ratios(y, SR, hits, "bd", _kick(F_BASE))
+    for t in clean:
+        assert abs(12 * np.log2(r.get(t, 1.0)) - 5.0) < 0.5, (t, r.get(t))
+
+
 def test_noise_has_no_pitch_to_write():
     rng = np.random.default_rng(0)
     y = (0.1 * rng.standard_normal(SR * 9)).astype(np.float32)
