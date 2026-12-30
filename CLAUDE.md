@@ -323,7 +323,7 @@ not a fixed 300 Hz. `AC_MSOLO=off` skips it.
 `bass_shape.grain_seconds`):** owner: SOLTEIRA "does not sound like SOLTEIRA". Its riff is a 16th-note D6/G6 figure under
 vocal bleed; the stem-wide onset detector saw no onset, so the lead was 2-4 long notes per bar (or silence), and its grain
 loops (1-10 ms at these pitches) froze them into a buzz. Now a written pitch is struck again when the transcriber starts
-it there, its own semitone band rises >= 6 dB and the band is tonal (Otsu over the track's triggers), and a lead grain
+it there, its own semitone band rises and the band is tonal (both Otsu over the track's triggers), and a lead grain
 loops only for a note longer than the grain (`leadGrain`). Single renders from each best's knobs, melodic voices alone vs
 the melodic stem (envelope / mel): SOLTEIRA 0.78/0.58 -> 0.86/0.61, Regime 0.72/0.875 -> 0.75/0.88, VAGABUNDO 0.86/0.68 ->
 0.89/0.76, Dumb 0.73/0.68 -> 0.79/0.71, Taka 0.77/0.74 -> 0.78/0.74; full-mix overall within noise (-0.006 .. +0.001).
@@ -331,6 +331,16 @@ The melodic onset F1 falls on all five (the detector does not see the re-strikes
 (references -0.010), dropping bass-register notes from the lead (VAGABUNDO -0.008). Synth mode is unchanged.
 Full pipeline, SOLTEIRA sample-instrument: v006 0.8366 / 0.8400 -> v008 0.8410 / 0.8435 (section floor cleared, overall
 0.009 short; the change is within calibration noise). A longer kick one-shot was also rejected (Dumb Blond Bitches -0.005).
+
+**Re-strike rise and fallback drum hits (2026-12-30):** the first re-strike rule asked for a fixed 6 dB band rise, which
+66-90 % of ALL written triggers pass (the track's own Otsu splits are 13-24 dB); the false strikes dropped the melodic
+stem's onset F1 on the four references and SOLTEIRA. With the split (single renders from each best's knobs,
+sample-instrument) melodic onset F1 SOLTEIRA 0.74 -> 0.80, Regime 0.60 -> 0.68, VAGABUNDO 0.62 -> 0.65, Dumb 0.74 -> 0.80,
+Taka 0.86 -> 0.89, at a lower melodic envelope corr (-0.01 .. -0.05); only partly back to the pre-re-strike values (no
+re-strikes at all: 0.67-0.90, envelope lower still; re-strikes without their attack: the same). Dropping `leadGrain` was
+measured too and does not move the onsets. `detect_drums_bands.py` v3: the loud-bar fallback reads the WHOLE stem's
+onsets - run on one bar it normalised to the bar's maximum and wrote 5-15 hits into held or quiet bars (SOLTEIRA drums
+solo onset F1 0.65 -> 0.71). Both together, full mix overall: -0.001 .. +0.004, synth -0.001 .. +0.001.
 
 **Per-note bass level (2026-12-30, `scripts/python/bass_dynamics.py`):** every written bass note played at the voice gain x
 a per-beat envelope while the stem's notes differ (SOLTEIRA: render/stem per note -3.8 .. +7.1 dB, 5th..95th percentile).

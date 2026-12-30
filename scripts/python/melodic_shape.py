@@ -42,7 +42,6 @@ from bass_shape import StemEvidence, otsu
 LEAD_CLIP_DEFAULT = 1.3
 
 BAND_LO, BAND_N = 24, 84          # MIDI c1 .. b7: the semitone bands ``pitch_reattacks`` reads
-REATTACK_RISE_DB = 6.0            # a factor of two in amplitude: the band fell below half and came back
 BAND_NEIGHBOURS = 3               # semitones each side a tone must stand above (a minor third)
 
 
@@ -98,31 +97,33 @@ def pitch_reattacks(events: list[Event], ev: StemEvidence, step_dur: float,
     spectrum, so a riff re-striking one pitch under louder material (SOLTEIRA: a 16th-note D6 figure under vocal
     bleed) has no onset there and was written as a few long held notes - the riff's rhythm was gone. A step counts
     when all three hold: the transcriber starts a note of that pitch class on it (``struck``: (step, pitch class)),
-    the pitch's band rises by ``REATTACK_RISE_DB`` from its lowest point around the step's start, and the band is a
-    tone there (``prominence`` at or above the Otsu split of the prominences of all the track's written triggers).
-    Without ``struck`` or band evidence: nothing."""
+    the band is a tone there (``prominence``), and the band rises from its lowest point around the step's start.
+    "Tone" and "rises" are both at or above the Otsu split of that measure over all the track's written triggers: a
+    fixed 6 dB rise passed 66-90 % of ALL written triggers (the splits are 13-24 dB), and the false strikes took the
+    melodic stem's onset F1 down. Without ``struck`` or band evidence: nothing."""
     band = getattr(ev, "band_db", None)
     if band is None or not struck or not events:
         return set()
     hop_s = ev.chroma_hop_s
+
+    def rise(step: int, r: int) -> float:
+        """dB from the band's lowest point around the step's start to its highest level after that point."""
+        a, m, b, c = (max(0, int(round((step + k) * step_dur / hop_s))) for k in (-0.75, -0.25, 0.25, 0.75))
+        pre = band[r, a:b + 1]
+        if not pre.size or not band[r, m:c + 1].size:
+            return 0.0
+        lo = int(np.argmin(pre))
+        return float(band[r, a + lo:c + 1].max() - pre[lo])
+
     tonal = [prominence(ev, e.token, e.step, step_dur) for e in events]
+    rises = [{r: rise(e.step, r) for r in _rows(e.token, len(band))} for e in events]
     cut = otsu(np.asarray(tonal))
-    out: set[int] = set()
-    for e, pr in zip(events, tonal):
-        if cut is not None and pr < cut:
-            continue
-        a, m, b, c = (max(0, int(round((e.step + k) * step_dur / hop_s))) for k in (-0.75, -0.25, 0.25, 0.75))
-        for r in _rows(e.token, len(band)):
-            if (e.step, (r + BAND_LO) % 12) not in struck:
-                continue
-            pre = band[r, a:b + 1]
-            if not pre.size or not band[r, m:c + 1].size:
-                continue
-            lo = int(np.argmin(pre))
-            if float(band[r, a + lo:c + 1].max() - pre[lo]) >= REATTACK_RISE_DB:
-                out.add(e.step)
-                break
-    return out
+    rise_cut = otsu(np.asarray([max(x.values()) for x in rises if x]))
+    if rise_cut is None:                          # nothing tells a strike from a hold
+        return set()
+    return {e.step for e, pr, x in zip(events, tonal, rises)
+            if (cut is None or pr >= cut)
+            and any(v >= rise_cut and (e.step, (r + BAND_LO) % 12) in struck for r, v in x.items())}
 
 
 def silent_after(ev: StemEvidence, t: float, horizon_s: float) -> float:
