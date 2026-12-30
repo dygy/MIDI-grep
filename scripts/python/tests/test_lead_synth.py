@@ -94,7 +94,8 @@ def test_generator_emits_the_fitted_lead_on_lead_and_chords(tmp_path):
     base = ["--stems-dir", str(STEMS), "--pack-dir", str(PACK), "--bass-midi", str(PACK / "bass.mid"),
             "--lead-midi", str(PACK / "melodic.mid"), "--drums-json", str(PACK / "drums_bands.json"),
             "--base-url", "https://example.invalid/x", "--mode", "synth", "--bpm", "135.017", "--key", "C# minor",
-            "--genre", "brazilian_funk", "--num-bars", "16", "--lead-lpf", "9000", "--lead-hpf", "95"]
+            "--genre", "brazilian_funk", "--num-bars", "16", "--lead-lpf", "9000", "--lead-hpf", "95",
+            "--fx-automation", "off"]   # one cutoff on both: what is compared is the fitted chain vs the preset
     outs = {}
     for tag, extra in (("palette", []), ("fitted", ["--lead-synth", str(sp)])):
         o = tmp_path / f"{tag}.strudel"

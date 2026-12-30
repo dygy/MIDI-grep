@@ -55,6 +55,7 @@ import generate_hybrid_strudel as H  # noqa: E402
 import grid_view as GV  # noqa: E402  (the inputs on the song's beat grid)
 import partial_register as PR  # noqa: E402
 import kick_boom as KB  # noqa: E402
+import fx_automation as FX  # noqa: E402  (per-bar effect state of the stems; lead/chord low-pass)
 import bass_register as BR  # noqa: E402  (stem-measured register + octave snap)
 import bass_shape as BS  # noqa: E402  (bass note shape from the stem: hold, glide, sample loop, kick duck)
 import melodic_shape as MS  # noqa: E402  (lead/chords: retrigger only on stem attacks, hold between)
@@ -845,6 +846,8 @@ def main() -> int:
     ap.add_argument("--bass-dynamics", choices=["stem", "off"], default="stem",
                     help="stem = each written bass note carries the .velocity() the calibrator measured on the bass-alone "
                          "render against the bass stem (env-correction JSON 'bass_notes'); off = the voice level only")
+    ap.add_argument("--fx-automation", choices=("auto", "off"), default="auto",
+                    help="auto: the lead/chord .lpf opens per bar where the melodic stem is brighter (fx_automation.py)")
     ap.add_argument("--env-correction", type=Path, default=None, metavar="PATH",
                     help="JSON from calibrate_dynamic.py --env-correction-out: per-BAR multipliers "
                          "(voices.bass/lead/master) applied to the per-bar gain envelopes, so "
@@ -1406,6 +1409,23 @@ def main() -> int:
                         ("chordsLegato", "chordsLegatoVel")):
             if nm in dyn:
                 L += [js_array(arr, dyn[nm]), ""]
+    # the lead/chord low-pass opens where the melodic stem is brighter (fx_automation.py); unchanged when nothing does
+    # not on a fitted synth lead (--lead-synth): its cutoff and filter envelope were fitted together, never measured with a curve
+    if (args.fx_automation == "auto" and args.lead_synth is None and (lead_bars or chord_bars)
+            and (args.stems_dir / "melodic.wav").exists()):
+        static_lpf = args.lead_lpf
+        try:
+            # beside the track's other analyses; `.pipeline/stems` (the stage-3c view) already is inside `.pipeline`
+            cache_dir = source_stems.parent if source_stems.parent.name == ".pipeline" else source_stems / ".pipeline"
+            state = FX.measure(args.stems_dir, args.bpm, nbars, cache_dir / "fx_state.json")
+            moved = FX.lpf_bars(state["melodic"], static_lpf)
+        except Exception as exc:  # noqa: BLE001 - an unmeasurable stem keeps the static filter
+            print(f"WARNING fx-automation: not applied ({exc})", file=sys.stderr)
+            moved = None
+        if moved:
+            lead_voice = lead_voice.replace(f".lpf({static_lpf})", FX.pattern(moved))
+            L += ["// lead/chord .lpf is one value per bar: it opens where the melodic stem is brighter (fx_automation.py);",
+                  f"// {static_lpf} Hz is the floor. Replace the pattern with one number to hold the filter still.", ""]
     lead_clip = args.lead_clip if args.lead_clip > 0 else MS.LEAD_CLIP_DEFAULT
     if lead_bars:
         L += [js_array("lead", lead_bars), ""]

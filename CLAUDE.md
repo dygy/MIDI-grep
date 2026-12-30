@@ -377,6 +377,15 @@ or the nearest track's) earns the short `WARM_ITERS` budget only while cal1 repr
 gate lifts the cap to `MAX_ITERS` (Sem Aliança synth: the cap stopped a moving search below the floor; 0.757 -> 0.7795). BibiBabydoll synth: a neighbour promised 0.762, cal1 scored 0.687, and 3 renders
 ended with sub_bass/bass +14.6 / -15.3 points off - most failing tracks start from a neighbour.
 
+**Lead/chord filter automation (2026-12-30, `scripts/python/fx_automation.py`):** per bar and stem it measures the 99 %
+occupied bandwidth (noise = how far two halves of a bar differ), free-decay T60 and onset autocorrelation
+(`.pipeline/fx_state.json`, keyed by stem hash, bpm, bars). Only the melodic bandwidth is played, and only OPENING: a bar
+wider than the median beyond twice the noise gets `.lpf` = static x bar / median as a per-bar pattern on lead and chords;
+no bar goes below the calibrated static value; `--lead-lpf` scales the curve; nothing opens = the same bytes
+(`--fx-automation off` for A/B). A fitted synth lead (`--lead-synth`) keeps its one cutoff. Following the original DOWN too (closing sweeps, SOLTEIRA's melodic stem sits at 1.2 kHz
+in bars 8-12) was rejected: same knobs, all four references in both modes lost overall (up to -0.004) and brightness (up
+to -0.08). Reverb, delay, pump and drive are NOT automated (SOLTEIRA's melodic stem has 5 free tails).
+
 **RAM guard (2026-11-08, `scripts/python/mem_guard.py`):** mistral-small (~14 GB) was loaded with ~6 GB available - 16.8
 of 17 GB swap, the swap files ate the disk. Both Ollama calls (stage 1b `genre_text.py`, stage 11 visuals) wait up to
 `MIDIGREP_MEM_WAIT_S` (600 s) for the model's own size (Ollama `/api/tags`) to be available, else skip with the reason

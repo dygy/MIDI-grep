@@ -123,6 +123,8 @@ Go's job: stem separation, BPM/key/genre detection, caching, orchestration.
   cores + free memory vs one render's measured footprint (`MIDIGREP_RENDER_JOBS` overrides, logged as `render jobs:`; 1 = sequential;
   the report's three stem renders use the same limit); a failure or SIGINT/SIGTERM terminates every child process tree.
   Each bass note's `.velocity()` is measured on that solo render against the bass stem (`bass_dynamics.py`).
+  Lead/chord `.lpf` opens per bar where the melodic stem is brighter beyond noise, never below the calibrated value
+  (`fx_automation.py`, generator `--fx-automation auto|off`); reverb/delay are measured only.
 
 ## Sample-pack → R2 (highest similarity)
 
