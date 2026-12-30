@@ -13,7 +13,8 @@
 #   3b/3c bass         bass_register.py measure (bass f0); stem_repair.py build (bass filed under drums -> .pipeline/stems view)
 #   4 sample pack      build_sample_pack.py
 #   5 instruments      midi-grep generative train (bass, lead) + build_instruments.py
-#   6 host             upload_r2.py (--r2) | local CORS server on :5555 (--local)
+#   6 host             upload_r2.py (--r2) | local CORS server on :5555 (--local); default r2, or MIDIGREP_HOSTING=r2|local
+#                      (a machine without the Cloudflare token, e.g. the second Mac running autopilot)
 #   7 generate+calib.  auto-calibrate.sh (sample-instrument), then auto-calibrate.sh --mode synth
 #                      (start = the sample-instrument BEST knobs when present; own env correction)
 #   8 score + gate     compare_audio.py -d <whole-bar seconds> --strudel --reuse-from best.cmp.json (stage 7's analysis when the inputs are
@@ -82,7 +83,7 @@ else
   RENDER_NOTE="record-strudel-blackhole.js RAW capture + uniform speed correction (ffmpeg wallclock restamp)"
 fi
 
-TRIAL_BPM="" URL="" TITLE="" PREFIX="" GENRE_OVERRIDE="" MODE="both" ITERS="" SYNTH_ITERS="" DUR="" HOSTING="r2" FORCE="" ITER_STEMS_ARG=() RENDER_STEMS_ARG=() VISUALS="1"
+TRIAL_BPM="" URL="" TITLE="" PREFIX="" GENRE_OVERRIDE="" MODE="both" ITERS="" SYNTH_ITERS="" DUR="" HOSTING="${MIDIGREP_HOSTING:-r2}" FORCE="" ITER_STEMS_ARG=() RENDER_STEMS_ARG=() VISUALS="1"
 
 usage() { sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
 log() { echo "[editable-pipeline] $*" >&2; }
@@ -110,6 +111,7 @@ esac; done
 
 SYNTH_ITERS="${SYNTH_ITERS:-$ITERS}"
 case "$MODE" in sample-instrument|synth|both) ;; *) die "--mode must be sample-instrument, synth or both";; esac
+case "$HOSTING" in r2|local) ;; *) die "hosting must be r2 or local (MIDIGREP_HOSTING=$HOSTING)";; esac
 [ -n "$URL" ] || [ -n "$TITLE" ] || die "need --url (or --title of an already-extracted track)"
 [ -x "$PY" ] || die "python venv missing: $PY"
 

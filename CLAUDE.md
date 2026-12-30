@@ -978,6 +978,9 @@ go build -o bin/midi-grep ./cmd/midi-grep
 ./bin/midi-grep serve --port 8080
 ```
 
+`scripts/editable-pipeline.sh` hosts the pack on R2 by default; `MIDIGREP_HOSTING=local` makes `--local` the default (a machine
+without the Cloudflare token, e.g. autopilot on the second Mac); an explicit `--r2` / `--local` wins.
+
 ### CLI Flags (`midi-grep extract`)
 
 The editable pipeline calls `extract` only for stage 1 (`--render none --iterate 0 --deep-genre=false --codegen none`: stems + analysis, no CLAP, no LLM); its own flags are in

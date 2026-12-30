@@ -351,3 +351,25 @@ def test_stems_without_an_analysed_bpm_rerun_stage_1_from_the_recorded_url(repo)
     assert "stage 1: extract stems + analysis" in r.stderr, r.stderr[-1500:]
     assert "stage 1 skip" not in r.stderr
 
+
+
+# --- MIDIGREP_HOSTING: the default hosting on a machine without the Cloudflare token (the second Mac's autopilot) --------
+def _run_env(repo, extra_env: dict, *args: str) -> subprocess.CompletedProcess:
+    env = {"PATH": f"{repo.bin}:/usr/bin:/bin", "HOME": str(repo.root), **extra_env}
+    return subprocess.run(["/bin/bash", str(repo.root / "scripts" / "editable-pipeline.sh"), "--title", TITLE,
+                           "--prefix", SLUG, *args], capture_output=True, text=True, env=env, timeout=120)
+
+
+def test_midigrep_hosting_local_is_the_default_without_a_flag(repo):
+    r = _run_env(repo, {"MIDIGREP_HOSTING": "local"}, "--mode", "synth")
+    assert "host=local" in r.stderr and "upload" not in calls(repo), r.stderr[-1500:]
+
+
+def test_an_explicit_flag_beats_midigrep_hosting(repo):
+    _run_env(repo, {"MIDIGREP_HOSTING": "local"}, "--r2", "--mode", "synth")
+    assert calls(repo).count("upload") == 1
+
+
+def test_a_bad_midigrep_hosting_is_refused(repo):
+    r = _run_env(repo, {"MIDIGREP_HOSTING": "s3"}, "--mode", "synth")
+    assert r.returncode != 0 and "hosting must be r2 or local" in r.stderr
