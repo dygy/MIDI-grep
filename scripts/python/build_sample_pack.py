@@ -287,6 +287,20 @@ def build_drums(stems_dir: Path, out_dir: Path) -> dict[str, str]:
               f"{len(sample) / sr * 1000:.0f} ms, onset at {drum_oneshots.onset_in_file(sample, sr) * 1000:.1f} ms)",
               file=sys.stderr)
 
+    # a class whose sound changes through the song also gets several one-shots (drums/variants.json)
+    variants: dict[str, list[str]] = {}
+    for stale in [drum_out / "variants.json", *drum_out.glob("*_v[0-9]*.wav")]:
+        stale.unlink(missing_ok=True)
+    for label in drum_oneshots.VARIANT_CLASSES:
+        shots = drum_oneshots.cut_variants(y, sr, hits, label)
+        for i, shot in enumerate(shots):
+            write_oneshot(drum_out / f"{label}_v{i}.wav", shot, sr=sr)
+        if shots:
+            variants[label] = [f"{label}_v{i}.wav" for i in range(len(shots))]
+            print(f"[drums]   {label}: {len(shots)} one-shot variants", file=sys.stderr)
+    if variants:
+        (drum_out / "variants.json").write_text(json.dumps(variants, indent=2) + "\n")
+
     # oh (the band detector has no open-hat stream) and any class the detector found <2 hits of: the percentile
     # classifier's pick, cut from its attack
     window_samples = int(0.250 * sr)

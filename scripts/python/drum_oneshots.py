@@ -271,6 +271,92 @@ def cut_class(
     return best.audio
 
 
+# ── variants: a class whose sound changes through the song gets several one-shots ──────────────────────────────
+# the classes that do (the kick carries pitch; only it was measured) and how often a sound must be heard to get a
+# one-shot of its own (the convention of "fewer than four reads are not a pitch" - drum_pitch.hit_ratios)
+VARIANT_CLASSES = ("bd",)
+MIN_VARIANT_HITS = 4
+
+
+def _segments(y: np.ndarray, sr: int, hits: list[dict], cls: str) -> list[tuple[float, np.ndarray]]:
+    """(hit time, audio) of every *cls* hit, from its attack to the class's next hit, no longer than three quarters of
+    the class's retriggers take (a break would otherwise bake seconds of other music into a kick)."""
+    own = sorted(h["time"] for h in hits if h["type"] == cls)
+    if len(own) < 2:
+        return []
+    env = band_envelope(y, sr, *CLASS_BANDS[cls])
+    max_len = int(float(np.percentile(np.diff(own), 75)) * sr)
+    out = []
+    for i, t in enumerate(own):
+        a = attack_index(env, sr, t)
+        if a is None:
+            continue
+        end = min(len(y), a + max_len, a + int((own[i + 1] - t) * sr) if i + 1 < len(own) else len(y))
+        if end - a >= int(0.01 * sr):
+            out.append((t, y[a:end]))
+    return out
+
+
+def _sound(x: np.ndarray, sr: int, n: int) -> np.ndarray:
+    """Unit vector of a hit's band magnitudes - 6 Hz steps where a kick's pitch lives, log bands above - over an
+    *n*-sample window, so a shorter tail counts as silence."""
+    nfft = 1 << int(np.ceil(np.log2(max(n, 1 << 15))))
+    mag = np.abs(np.fft.rfft(x[:n], nfft))
+    f = np.fft.rfftfreq(nfft, 1.0 / sr)
+    edges = np.concatenate([np.arange(25.0, 200.0, 6.0), np.geomspace(200.0, min(16000.0, sr / 2.0), 20)])
+    v = np.array([np.sqrt((mag[(f >= lo) & (f < hi)] ** 2).sum()) for lo, hi in zip(edges[:-1], edges[1:])])
+    return v / (np.linalg.norm(v) + 1e-12)
+
+
+def _medoids(sim: np.ndarray, k: int) -> tuple[list[int], np.ndarray]:
+    """k representative rows of a similarity matrix (greedy farthest gain, then re-centred until they stop moving)
+    and every row's nearest one. Deterministic."""
+    med = [int(np.argmax(sim.sum(axis=1)))]
+    while len(med) < k:
+        best = sim[:, med].max(axis=1)
+        med.append(int(np.argmax(np.maximum(sim - best[:, None], 0).sum(axis=0))))
+    for _ in range(len(sim)):
+        lab = np.argmax(sim[:, med], axis=1)
+        new = [int(idx[np.argmax(sim[np.ix_(idx, idx)].sum(axis=1))]) if (idx := np.where(lab == i)[0]).size else m
+               for i, m in enumerate(med)]
+        if new == med:
+            break
+        med = new
+    return med, np.argmax(sim[:, med], axis=1)
+
+
+def cut_variants(y: np.ndarray, sr: int, hits: list[dict], cls: str) -> list[np.ndarray]:
+    """The one-shots of a class that sounds different through the song: as many representative hits as there are while
+    each still stands for at least MIN_VARIANT_HITS hits. [] when that is one (the class keeps its single one-shot).
+
+    Why: one kick sample cannot follow an 808 whose pitch and timbre change by section - Sem Aliança no Dedo's drums
+    chroma was -0.05 against the stem in whole sections. Each variant is a short hit re-triggered by the editable
+    pattern, never a loop."""
+    segs = _segments(y, sr, hits, cls)
+    if len(segs) < 2 * MIN_VARIANT_HITS:
+        return []
+    n = max(len(x) for _, x in segs)
+    feats = np.stack([_sound(x, sr, n) for _, x in segs])
+    sim = feats @ feats.T
+    best: list[int] = []
+    for k in range(2, len(segs) // MIN_VARIANT_HITS + 1):
+        med, lab = _medoids(sim, k)
+        if np.bincount(lab, minlength=k).min() < MIN_VARIANT_HITS:
+            break
+        best = med
+    return [segs[i][1].copy() for i in best]
+
+
+def assign_variants(y: np.ndarray, sr: int, hits: list[dict], cls: str, shots: list[np.ndarray]) -> dict[float, int]:
+    """{hit time -> index of the one-shot in *shots* that sounds most like that hit of the stem}."""
+    segs = _segments(y, sr, hits, cls)
+    if not segs or not shots:
+        return {}
+    n = max(len(x) for _, x in segs)
+    ref = np.stack([_sound(x, sr, n) for x in shots])
+    return {t: int(np.argmax(ref @ _sound(x, sr, n))) for t, x in segs}
+
+
 def start_at_attack(x: np.ndarray, sr: int, passes: int = 2) -> np.ndarray:
     """Drop the lead-in before the rising edge. Removing it changes the floor the edge is measured against, so
     repeat until the onset stops moving (or *passes*)."""

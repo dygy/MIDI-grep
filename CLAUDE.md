@@ -367,6 +367,18 @@ Taka 0.865/0.840 -> 0.881/0.862; mel_corr up on all five, brightness lower on fo
 Rejected by measurement: measured partials on the BASS (all five lower, up to -0.13: the saw layer carries band balance)
 and measured ADSR (onset_f1 -0.02..-0.14).
 
+**Several kick one-shots per track (2026-12-30, `drum_oneshots.cut_variants` / `assign_variants`, sample-instrument):** one
+`bd.wav` cannot be an 808 kick whose pitch and timbre change by section. Stage 4 writes `drums/bd_vN.wav` +
+`variants.json`: as many representative hits (medoids over band spectra) as there are while each still stands for >= 4
+hits (3-19 on the eight measured tracks); the manifest lists them under `bd`, the pattern writes `bd:N` per hit, and the
+per-hit `.speed()` above applies only to a track that keeps one kick. Short re-triggered one-shots, not loops. Single
+renders at the best knobs, overall / section-aware: Sem 0.837/0.822 -> 0.879/0.872 (chroma 0.43 -> 0.72), Tatuagem
+0.843/0.869 -> 0.878/0.903, Enter 0.838/0.829 -> 0.855/0.838, VEM CÁ 0.849/0.866 -> 0.863/0.875; references
+Regime 0.920/0.912 -> 0.920/0.909, VAGABUNDO 0.876/0.871 -> 0.887/0.876, Dumb 0.870/0.880 -> 0.906/0.901, Taka
+0.900/0.901 -> 0.901/0.898. Rejected by measurement: a smaller k at the match curve's knee (worse or within noise), and
+variants for hh / sd (Sem -0.012). The same day's `sample-cache.ts` fix: a `http://localhost` pack is refetched by every
+render (a rebuilt pack rendered within the cache TTL played the old one-shots).
+
 **Kick pitch chosen by spectrum match (2026-12-30, `drum_pitch._choose_by_match`, sample-instrument):** Sem Aliança no
 Dedo's render drums had chroma -0.05 against the stem in whole sections: the merge of hit readings into one "common pitch"
 took the scatter of unreadable hits for noise, so 301 of 321 kicks played the one-shot's 47.7 Hz where the stem sits at
@@ -615,7 +627,7 @@ script the Go code names exists. (The `loop` MCP server no longer has a `recorde
   duck guard, now 896 frames) is rounded onto the 128-frame grid, so chunking no longer changes modulators (0 / 1 LSB).
 - Speed (2026-10-29): every non-local GET (sample packs, site sample maps, GM soundfonts) is served from an on-disk cache
   `.cache/render-samples/` (`sample-cache.ts`; puppeteer request interception; keyed by URL, body stored by sha256, atomic
-  renames; fresh for `MIDIGREP_RENDER_SAMPLE_CACHE_TTL_S` = 600 s, then a conditional GET (ETag/Last-Modified) renews or replaces
+  renames; a `http://localhost` pack is refetched by every render; otherwise fresh for `MIDIGREP_RENDER_SAMPLE_CACHE_TTL_S` = 600 s, then a conditional GET (ETag/Last-Modified) renews or replaces
   it; an unreachable upstream serves the cached copy, a never-fetched URL still waits out the outage; `MIDIGREP_RENDER_SAMPLE_CACHE=0`
   bypasses). A hang watchdog replaces the 15-minute protocolTimeout as the detector: a page call with no log line, no sample
   bytes and no page progress for 3x the time its audio length / the observed render speed predicts (floor 10 s,

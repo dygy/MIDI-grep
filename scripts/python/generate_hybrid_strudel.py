@@ -250,7 +250,8 @@ def hit_velocities(hits: list[dict], bpm: float, nbars: int, quantize: int = 16,
 
 def build_detected_drums(drums_json: Path, bpm: float, nbars: int, quantize: int = 16,
                          velocity: str | None = None,
-                         pitch: dict[str, dict[float, float]] | None = None) -> DetectedDrums | None:
+                         pitch: dict[str, dict[float, float]] | None = None,
+                         variants: dict[str, dict[float, int]] | None = None) -> DetectedDrums | None:
     """Turn detected drum hits into per-bar TR808 mini-notation (library sounds).
 
     Plays the TRACK'S OWN groove with library drum-machine sounds — library-first
@@ -260,6 +261,9 @@ def build_detected_drums(drums_json: Path, bpm: float, nbars: int, quantize: int
     ``pitch`` ({class: {hit time -> playback-rate ratio}}, `drum_pitch.hit_ratios`) is the measured pitch each hit of a
     tuned class (the 808 kick) sounds in the stem relative to its one-shot: written as a parallel ``.speed()`` pattern
     (1 on a hit whose pitch could not be read), only for a class where at least one hit differs from the one-shot.
+
+    ``variants`` ({class: {hit time -> one-shot index}}, `drum_oneshots.assign_variants`) writes each hit as
+    ``class:N``, the class's N-th one-shot (index 0 keeps the plain name).
 
     Hits are slotted relative to the measured grid phase (`playable_phase`); the caller plays the stack ``.late(result.late)``
     so the slots land on the stem's own times. ``pitch`` is still keyed by the hits' original times.
@@ -290,6 +294,11 @@ def build_detected_drums(drums_json: Path, bpm: float, nbars: int, quantize: int
         step = slot_of(h["time"], phase, step_dur)
         if r is not None and step < total_steps:
             rate.setdefault((h["type"], step), r)
+    which: dict[tuple[str, int], int] = {}
+    for h in sorted(hits, key=lambda h: h["time"]):
+        i = (variants or {}).get(h["type"], {}).get(h["time"])
+        if i is not None:
+            which.setdefault((h["type"], slot_of(h["time"], phase, step_dur)), i)
     tuned = {t for (t, _), r in rate.items() if abs(r - 1.0) > 1e-9}
     # Emit a voice per type as cat() of per-bar 16-step strings.
     order = ["bd", "sd", "cp", "hh", "oh"]
@@ -300,7 +309,8 @@ def build_detected_drums(drums_json: Path, bpm: float, nbars: int, quantize: int
         on = grid[t]
         bars = []
         for b in range(nbars):
-            slots = [t if (b * quantize + s) in on else "~" for s in range(quantize)]
+            slots = [(f"{t}:{which[t, b * quantize + s]}" if which.get((t, b * quantize + s)) else t)
+                     if (b * quantize + s) in on else "~" for s in range(quantize)]
             line = f's("{" ".join(slots)}")'
             if vel:
                 # parallel velocity pattern, one value per hit (same steps, rests stay rests): velocity MULTIPLIES
