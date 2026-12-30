@@ -329,6 +329,8 @@ the melodic stem (envelope / mel): SOLTEIRA 0.78/0.58 -> 0.86/0.61, Regime 0.72/
 0.89/0.76, Dumb 0.73/0.68 -> 0.79/0.71, Taka 0.77/0.74 -> 0.78/0.74; full-mix overall within noise (-0.006 .. +0.001).
 The melodic onset F1 falls on all five (the detector does not see the re-strikes). Rejected: dropping every lead loop
 (references -0.010), dropping bass-register notes from the lead (VAGABUNDO -0.008). Synth mode is unchanged.
+Full pipeline, SOLTEIRA sample-instrument: v006 0.8366 / 0.8400 -> v008 0.8410 / 0.8435 (section floor cleared, overall
+0.009 short; the change is within calibration noise). A longer kick one-shot was also rejected (Dumb Blond Bitches -0.005).
 
 **Autopilot (2026-11-08, `scripts/python/autopilot.py`; owner: "the orchestrator is too dumb, absolutely unreliable"):**
 `autopilot.py run` is how improvement batches run - not hand-picked tracks. One batch (one at a time, `autopilot.pid`):
