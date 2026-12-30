@@ -217,6 +217,11 @@ def build_instruments(models: list[Path], kit_dir: Path, out_dir: Path, base_url
     for sound, src in kit.items():
         shutil.copyfile(src, out_dir / "kit" / src.name)
         kit_entries[sound] = [f"kit/{src.name}"]
+    vfile = kit_dir / "variants.json"   # several one-shots for a class (drum_oneshots.cut_variants): "bd:N" picks one
+    for sound, names in (json.loads(vfile.read_text()) if vfile.is_file() else {}).items():
+        for n in names:
+            shutil.copyfile(kit_dir / n, out_dir / "kit" / n)
+        kit_entries[sound] = [f"kit/{n}" for n in names]
 
     manifest = InstrumentManifest(base=base, instruments=instruments, kit=kit_entries)
     if verify:

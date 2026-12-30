@@ -246,3 +246,8 @@ Genre auto-detection in orchestrator.go: `shouldUseBrazilianFunkMode()`,
 eval gate: `pytest scripts/python/tests/test_similarity_gate.py`.
 
 scripts/python/synth_timbre.py (synth mode, `--lead-timbre stem` default): lead/chord timbre measured on melodic.wav at the written notes (harmonics 1-32, noise share), played as one stock oscillator + sines on harmonics 1-3 + .noise(); `--lead-timbre palette` keeps the genre preset; a fitted `--lead-synth` wins over both. Bass keeps the palette layers.
+
+## Kick one-shot variants (sample-instrument, 2026-12-30)
+drum_oneshots.cut_variants / assign_variants: stage 4 writes sample_pack/drums/bd_vN.wav + variants.json (each one-shot
+stands for >= 4 hits); build_instruments lists them under "bd" in instruments/samples.json; the generator writes bd:N per
+hit (generate_dynamic_strudel.measured_drum_variants). sample-cache.ts never trusts the TTL for http://localhost.

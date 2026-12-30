@@ -59,6 +59,7 @@ import fx_automation as FX  # noqa: E402  (per-bar effect state of the stems; le
 import bass_register as BR  # noqa: E402  (stem-measured register + octave snap)
 import bass_shape as BS  # noqa: E402  (bass note shape from the stem: hold, glide, sample loop, kick duck)
 import melodic_shape as MS  # noqa: E402  (lead/chords: retrigger only on stem attacks, hold between)
+import drum_oneshots as DO  # noqa: E402
 import drum_pitch as DP  # noqa: E402  (the pitch each stem kick sounds, written per hit)
 import bass_dynamics as BD  # noqa: E402  (per-note bass level measured on the bass-alone render)
 import note_dynamics as ND  # noqa: E402  (per-note lead/chord level measured from the melodic stem, written as .velocity())
@@ -693,6 +694,36 @@ def measured_drum_pitch(args, stems_dir: Path | None = None) -> dict | None:
     hits = json.loads(args.drums_json.read_text()).get("hits", [])
     ratios = DP.hit_ratios(y, sr, hits, "bd", x, fill=args.drum_mode == "bank")   # a library kick: see hit_ratios
     return {"bd": ratios} if ratios else None
+
+
+def measured_drum_variants(args, stems_dir: Path | None = None) -> dict | None:
+    """{class: {hit time: one-shot index}} for the extracted kit's classes that have several one-shots (the pack's
+    instruments/samples.json lists them): each hit of the drums stem takes the one that sounds most like it. None when
+    every class has one."""
+    import soundfile as sf
+    stem = (stems_dir or args.stems_dir) / "drums.wav"
+    sj = args.pack_dir / "instruments" / "samples.json"
+    if args.drum_mode != "extracted" or not (stem.exists() and sj.exists() and args.drums_json.exists()):
+        return None
+    kit = json.loads(sj.read_text())
+    many = {c: kit[c] for c in DO.VARIANT_CLASSES if isinstance(kit.get(c), list) and len(kit[c]) > 1}
+    if not many:
+        return None
+    y, sr = sf.read(str(stem), always_2d=True)
+    y = y.mean(1)
+    hits = json.loads(args.drums_json.read_text()).get("hits", [])
+    out = {}
+    for cls, files in many.items():
+        shots = []
+        for f in files:
+            x, sr2 = sf.read(str(args.pack_dir / "instruments" / f), always_2d=True)
+            x = x.mean(1)
+            if sr2 != sr:
+                import scipy.signal as sps
+                x = sps.resample_poly(x, sr, sr2)
+            shots.append(x)
+        out[cls] = DO.assign_variants(y, sr, hits, cls, shots)
+    return out
 
 
 def pitched_map(pack_dir: Path, base: str) -> dict:
@@ -1469,7 +1500,7 @@ def main() -> int:
         channels.append(("CHORDS", "harmony under the lead — edit chords in `chords`", chord_code))
 
     boom_info = None
-    drum_pitch_info = None
+    drum_pitch_info = variants = None
     if drum_realstem:
         # The real drum stem, played gaplessly via Strudel slice playback → rendered drums are
         # the ORIGINAL drums (identical sound & spectrogram). Carries its own dynamics (no env).
@@ -1478,10 +1509,12 @@ def main() -> int:
         channels.append(("DRUMS", "REAL drum stem (your track's drums, 100% — via Strudel samples)", drum_code))
         detected = True  # for the summary flag
     else:
-        pitch = measured_drum_pitch(args, source_stems) if args.drums_json and args.drum_mode in ("extracted", "bank") and args.drum_pitch == "auto" else None
+        variants = measured_drum_variants(args, source_stems)
+        # a class with several one-shots carries its pitch in the one-shot each hit takes: no per-hit speed on top
+        pitch = measured_drum_pitch(args, source_stems) if not (variants and "bd" in variants) and args.drums_json and args.drum_mode in ("extracted", "bank") and args.drum_pitch == "auto" else None
         drum_pitch_info = ({"written": len(pitch["bd"]), "retuned": sum(1 for r in pitch["bd"].values() if abs(r - 1.0) > 1e-9)}
                            if pitch else None)
-        detected = H.build_detected_drums(args.drums_json, args.bpm, nbars, velocity=None if args.drum_velocity == "off" else args.drum_velocity, pitch=pitch) if args.drums_json else None
+        detected = H.build_detected_drums(args.drums_json, args.bpm, nbars, velocity=None if args.drum_velocity == "off" else args.drum_velocity, pitch=pitch, variants=variants) if args.drums_json else None
         if detected:
             drum_lpf = f'.lpf({args.drum_lpf})' if args.drum_lpf else ''
             drum_lpf += f'.hpf({args.drum_hpf})' if args.drum_hpf else ''
@@ -1627,6 +1660,7 @@ def main() -> int:
                       "sub_up": int(sub_up) if sub_up in (0.0, 1.0) else round(sub_up, 4), "sub_up_max": sub_up_max,
                       "kick_boom": boom_info,
                       "drum_pitch": drum_pitch_info,
+                      "drum_variants": {c: len(set(v.values())) for c, v in variants.items()} if variants else None,
                       "lead_clip": lead_clip,
                       "harmony": harmony_info, "lead_dynamics": dyn_info, "chord_bars": len(chord_bars or []),
                       "lead_octave": lead_oct, "lead_octave_decision": lead_dec,
