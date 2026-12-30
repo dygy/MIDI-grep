@@ -19,8 +19,9 @@ A loud bar never ends with no hits (2026-11-08): Creagina bars 4-7 / 34-35 hold 
 fired there, the generator wrote empty drum bars and the render was digitally silent where the original played
 (-15 dB vs the original, the track's worst envelope error). In a bar the generator's own gate calls present
 (``bar_env_pattern``: RMS >= ``silence`` x the median active bar) with no hit from any band, the full-band onsets of
-that bar are kept, each as the band whose peak is loudest relative to that band's own median hit. On the 18 other
-tracks (2026-11-08) no bar qualifies, so nothing changes there.
+that bar are kept, each as the band whose peak is loudest relative to that band's own median hit. The onsets are the
+whole stem's (2026-12-30): a per-bar detector normalises to the bar's own maximum and wrote 5-15 hits into held or
+quiet bars (SOLTEIRA, VAGABUNDO, Regime CLT, Automotivo XM).
 
 Output is drums.json-compatible: {"hits": [{"time": s, "type": "bd|sd|hh", "strength": peak}], "bpm": ...}.
 ``strength`` is the linear peak of the hit's own band around its onset; the generator turns strength / class
@@ -39,7 +40,7 @@ import librosa
 import scipy.signal as sps
 
 SR = 22050
-VERSION = 2   # stage 3 rebuilds drums_bands.json when this changes (editable-pipeline.sh, $PW/drums_bands.bpm)
+VERSION = 3   # stage 3 rebuilds drums_bands.json when this changes (editable-pipeline.sh, $PW/drums_bands.bpm)
 # window around a detected onset in which the band peak is read: the attack lands within the detector's
 # frame resolution before it (hop 256 @ 22.05 kHz = 11.6 ms), the hit's body within the next 60 ms
 STRENGTH_PRE_S = 0.012
@@ -123,18 +124,22 @@ def _uncovered_bar_hits(y: np.ndarray, bpm: float, hits: list[dict], bands: dict
     filt = {t: _bandpass(y, lo, hi) for t, (lo, hi) in bands.items()}
     med = {t: float(np.median([h["strength"] for h in hits if h["type"] == t]))
            for t in bands if any(h["type"] == t for h in hits)}
+    wanted = {i for i in range(n) if i not in covered and rms[i] >= silence * ref}
+    if not wanted or not med:
+        return []
+    # detected once on the WHOLE stem: run on a bar alone, the detector normalises to that bar's own maximum and
+    # reads attacks into a held or near-silent bar (SOLTEIRA: 95 such hits, 24 % of them on a stem onset)
     out = []
-    for i in range(n):
-        if i in covered or rms[i] < silence * ref or not med:
+    for t_abs in librosa.onset.onset_detect(y=y, sr=SR, units="time"):
+        t_abs = float(t_abs)
+        i = int(t_abs // bar)
+        if i not in wanted:
             continue
-        seg = y[i * hb:(i + 1) * hb]
-        for tm in librosa.onset.onset_detect(y=seg, sr=SR, units="time"):
-            t_abs = i * bar + float(tm)
-            i0 = max(0, int((t_abs - STRENGTH_PRE_S) * SR))
-            i1 = min(len(y), int((t_abs + STRENGTH_POST_S) * SR) + 1)
-            peak = {t: float(np.max(np.abs(filt[t][i0:i1]))) for t in med}
-            band = max(peak, key=lambda t: peak[t] / med[t])
-            out.append({"time": t_abs, "type": band, "strength": peak[band], "uncovered_bar": True})
+        i0 = max(0, int((t_abs - STRENGTH_PRE_S) * SR))
+        i1 = min(len(y), int((t_abs + STRENGTH_POST_S) * SR) + 1)
+        peak = {t: float(np.max(np.abs(filt[t][i0:i1]))) for t in med}
+        band = max(peak, key=lambda t: peak[t] / med[t])
+        out.append({"time": t_abs, "type": band, "strength": peak[band], "uncovered_bar": True})
     return out
 
 
