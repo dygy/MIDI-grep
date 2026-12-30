@@ -591,6 +591,10 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #59) Doctor launches the renderer's Chromium:** Node 26 + puppeteer 22 unzip left a 180 KB app; repaired with `ditto`.
 - [x] **(PR #61) Stage 1 reruns when the stems carry no analysed bpm** (an extraction killed mid-run left none).
 - [x] **(PR #63) Every voice on the song's beat grid; flat split steps spend no loop budget; relative stage-3c links:** SOLTEIRA sample-instrument 0.814 -> 0.837 (FAIL 0.85), synth 0.797 -> 0.826; references within noise.
+- [x] **(PR #65) `MIDIGREP_HOSTING` sets the default hosting (r2 | local):** runs on the second Mac host the pack locally without the Cloudflare token.
+- [x] **(PR #66) The riff keeps its re-strikes; per-note bass level from the stem:** SOLTEIRA sample-instrument 0.841 -> 0.848 / 0.853 (overall 0.002 under 0.85), synth 0.833 -> 0.847; references up (Taka sample +0.013, VAGABUNDO +0.007), Dumb synth -0.0025 (noise). Open: melodic-stem onset_f1 fell on the references.
+- [x] **(PR #67) Tests check the bass cutoff and sub-split endpoints by rule:** they pinned numbers measured on the pre-wipe stems.
+- [x] **(PR #68) Per-bar lead/chords low-pass from the melodic stem (open-only):** within noise on all five tracks; SOLTEIRA sample brightness 0.793 -> 0.819. Open: closing sweeps.
 
 ### Open
 
