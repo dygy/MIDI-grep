@@ -19,7 +19,11 @@
 #     [--iters N] [--mode sample-instrument|synth] \
 #     [--bass-sound regime_bass --lead-sound regime_lead] \
 #     [--dur <seconds>] [--workdir <tmp>] [--no-mix-dynamics] [--bass-shape stem|off] [--no-shape-trial] [--no-lead-fit] [--lead-fit-evals N]
-#     [--gen-stems <dir>]
+#     [--gen-stems <dir>] [--optimize N]
+#
+# --optimize N (off by default): after the loop (and the shape / lead-fit trials) optimize_knobs.py searches the knobs the
+# calibrator moves for N more renders, each generated, rendered, compared and gated like a step, starting from BEST; a
+# candidate replaces BEST only if it beats it beyond calibration noise. Rows: <workdir>/optimize.tsv (opt_0 = the start).
 #
 # --gen-stems: the stems the generator and the bass-alone measurement read (default --stems). editable-pipeline.sh
 # passes stem_repair.py's view there when Demucs filed bass under drums; --stems stays the track (identity, memory,
@@ -83,6 +87,7 @@ BSOLO="${AC_BSOLO:-$ROOT/scripts/python/bass_solo.py}"
 # Melodic voice level + brightness (scripts/python/melodic_solo.py): same idea for LEAD+CHORDS against melodic.wav, setting
 # cal-lead (absolute body level) and lead-lpf (the voices' own centroid) instead of whole-mix shares. AC_MSOLO=off skips it.
 MSOLO="${AC_MSOLO:-$ROOT/scripts/python/melodic_solo.py}"
+OPTK="${AC_OPTK:-$ROOT/scripts/python/optimize_knobs.py}"
 # Calibration memory (ClickHouse, scripts/python/calibration_memory.py): warm start, per-step records, learned step sizes.
 # AC_MEM=off (or --no-memory) disables it; every failure inside it is logged loudly and the run continues cold/unrecorded.
 # When the compare tool is stubbed (AC_CMP, the tests) and AC_MEM is not given, the memory is OFF: a stub run must never
@@ -142,6 +147,7 @@ render_one() {   # render_one STRU WAV LOG: the renderer's EXIT STATUS decides; 
   return 0
 }
 
+OPTIMIZE=0
 STEMS="" GEN_STEMS="" BASE="" INST="" BPM="136" KEY="" GENRE="brazilian_funk" GENRE_REF="" BARS="78"
 LEAD_FIT="${AC_LEAD_FIT:-1}"; LEAD_EVALS=10; LEAD_ARG=(); LSYN="${AC_LEAD_SYNTH:-$ROOT/scripts/python/lead_synth.py}"   # synth lead fit; see header
 BSHAPE="stem"; SHAPE_PIN=0; SHAPE_TESTED=0; SHAPE_TRIAL="${AC_SHAPE_TRIAL:-1}"   # generator --bass-shape; see header
@@ -183,10 +189,12 @@ while [ $# -gt 0 ]; do case "$1" in
     shift 2;;
   --env-start) ENV_START="$2"; shift 2;;                        # per-bar env-correction JSON to apply from iteration 1
   --gen-stems) GEN_STEMS="$2"; shift 2;;
+  --optimize) OPTIMIZE="$2"; shift 2;;
   *) echo "unknown arg: $1" >&2; exit 64;;
 esac; done
 [ -n "$STEMS" ] && [ -n "$BASE" ] || { echo "need --stems and --base" >&2; exit 64; }
 GEN_STEMS="${GEN_STEMS:-$STEMS}"
+case "$OPTIMIZE" in ''|*[!0-9]*) echo "--optimize needs a number of renders" >&2; exit 64;; esac
 case "$MODE" in sample-instrument|synth) ;; *) echo "--mode must be sample-instrument or synth" >&2; exit 64;; esac
 # sample-instrument: the hosted pitched instruments + extracted kit (v023 setup). synth: leave
 # the sounds unset so the generator derives them from the genre palette; drums ride a bank.
@@ -579,6 +587,50 @@ PYL
       else echo "[leadfit] no candidate scored - palette lead kept (not recorded)"; [ "$lf_ok" = 1 ] || RC=70; fi
     fi
   elif [ "$MODE" = synth ] && [ "$LEAD_FIT" = 0 ]; then echo "lead fit: skipped (--no-lead-fit / AC_LEAD_FIT=0)"
+  fi
+  # ---- knob optimizer (--optimize N, header): more renders around BEST, kept only beyond noise ----
+  if [ "$OPTIMIZE" -gt 0 ] && [ "$RC" -eq 0 ]; then
+    read -r BM SG CL LLPF HG MG BL LH SU KB DL LC <<<"$best_params"; KB="${KB:-0}"; DL="${DL:-0}"; LC="${LC:-0}"
+    o_env=(); o_envf="-"; [ -s "$WORK/best.env.json" ] && { cp "$WORK/best.env.json" "$WORK/opt.env.json"; o_envf="$WORK/opt.env.json"; o_env=(--env-correction "$o_envf"); }
+    # the start's generator summary (effective cutoffs, material bounds) bounds the search box
+    if ! gen_piece "$WORK/opt_0.strudel" "$WORK/opt_0.gen.json" "$WORK/opt_0.gen.log" ${o_env[@]+"${o_env[@]}"} \
+       || ! "$PY" "$OPTK" init --meta "$WORK/optimize.json" --mode "$MODE" --knobs "$best_params" --gen-summary "$WORK/opt_0.gen.json" \
+              --budget "$OPTIMIZE" >"$WORK/opt.init.log" 2>&1; then
+      echo "[optimize] FAILED to start (see $WORK/opt_0.gen.log, $WORK/opt.init.log) - BEST stays"; RC=70
+    else
+      echo "[optimize] $OPTIMIZE renders from BEST $best_tag: $(tail -1 "$WORK/opt.init.log")"
+      o_sa="$("$PY" -c "import json;print(round(json.load(open('$WORK/best.cmp.json'))['comparison'].get('section_aware_similarity',0),4))")"
+      read -r o_marg _ <<<"$best_gate"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' opt_0 "$best" "$o_marg" "$best_gate" "$best_params" "$o_envf" "$o_sa" "-" 1 "$BSHAPE" >"$WORK/optimize.tsv"
+      cp "$WORK/best.cmp.json" "$WORK/opt_0.cmp.json"
+      o_n=0; o_best=opt_0
+      while :; do
+        ASK="$("$PY" "$OPTK" ask --meta "$WORK/optimize.json" --tsv "$WORK/optimize.tsv" 2>"$WORK/opt.ask.log")" \
+          || { echo "[optimize] ask FAILED (see $WORK/opt.ask.log)"; RC=70; break; }
+        read -r OST BM SG CL LLPF HG MG BL LH SU KB DL LC <<<"$ASK"; [ "$OST" = EVAL ] || break
+        o_n=$((o_n+1)); OTAG="opt_$o_n"; OW="$WORK/$OTAG.wav"; OC="$WORK/$OTAG.cmp.json"
+        gen_piece "$WORK/$OTAG.strudel" "$WORK/$OTAG.gen.json" "$WORK/$OTAG.gen.log" ${o_env[@]+"${o_env[@]}"} \
+          || { echo "[$OTAG] GEN FAILED"; RC=70; break; }
+        render_one "$WORK/$OTAG.strudel" "$OW" "$WORK/$OTAG.render.log" \
+          || { echo "[$OTAG] RENDER FAILED (see $WORK/$OTAG.render.log)"; RC=70; break; }
+        "$PY" "$CMP" "$ORIG" "$OW" -d "$SONG_S" -j ${CONTROL_ARG[@]+"${CONTROL_ARG[@]}"} > "$OC" 2>/dev/null || { echo "[$OTAG] CMP FAILED"; RC=70; break; }
+        read -r OOVER OSECT < <("$PY" -c "import json;d=json.load(open('$OC'))['comparison'];print(round(d['overall_similarity'],4),round(d.get('section_aware_similarity',0),4))")
+        OGATE=$("$PY" "$GATE" --comparison "$OC" --genre "$GENRE_REF" --mode "$MODE" 2>"$WORK/$OTAG.gate.log") || { echo "[$OTAG] gate unreadable"; RC=70; break; }
+        read -r OMARG _ <<<"$OGATE"
+        OKNOBS="$BM $SG $CL $LLPF $HG $MG $BL $LH $SU $KB $DL $LC"
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$OTAG" "$OOVER" "$OMARG" "$OGATE" "$OKNOBS" "$o_envf" "$OSECT" "-" 1 "$BSHAPE" >>"$WORK/optimize.tsv"
+        memcall record-step "${MEM_ARGS[@]}" --workdir "$WORK" --run-id "$RUN_ID" --tag "$OTAG" --tsv optimize.tsv
+        o_pick="$("$PY" "$OPTK" winner --tsv "$WORK/optimize.tsv")" || { echo "[optimize] winner FAILED"; RC=70; break; }
+        o_mark=""
+        if [ "$o_pick" != "$o_best" ]; then      # accepted: it becomes BEST at once, so a later failure keeps it
+          o_best="$o_pick"; o_mark=" -> new BEST"
+          cp "$WORK/$OTAG.strudel" "$WORK/best.strudel"; cp "$OW" "$WORK/best.wav"; cp "$OC" "$WORK/best.cmp.json"
+          best="$OOVER"; best_gate="$OGATE"; best_params="$OKNOBS"; best_tag="$OTAG"; BEST_TSV="optimize.tsv"; BEST_REC_TAG="$OTAG"
+        else rm -f "$OW"; fi                     # N full-length WAVs would be gigabytes
+        echo "[$OTAG] overall=$OOVER section_aware=$OSECT margin=$OMARG$o_mark  ($OKNOBS)"
+      done
+      echo "[optimize] $o_n renders: BEST $o_best overall=$best gate: $best_gate"
+    fi
   fi
   memcall record-best "${MEM_ARGS[@]}" --workdir "$WORK" --run-id "$RUN_ID" --tag "$BEST_REC_TAG" --tsv "$BEST_TSV" --best-env "$WORK/best.env.json" ${LEAD_FIT_JSON:+--lead-fit "$LEAD_FIT_JSON"}
 fi
