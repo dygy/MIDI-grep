@@ -625,6 +625,12 @@ script the Go code names exists. (The `loop` MCP server no longer has a `recorde
   quanta; a hap off the grid starts its LFO phase / envelope clock up to 127 frames late, and how late depended on where the
   chunk's context origin sat (one window vs 2 s windows: max abs 2563 int16 for `.lfo`, 373 for `.env`). The origin (pre-roll +
   duck guard, now 896 frames) is rounded onto the 128-frame grid, so chunking no longer changes modulators (0 / 1 LSB).
+- Parallel lanes (2026-12-30): the windows (10 s; 20 s sequential) render at once, one headless Chromium per lane (pages of one
+  browser share the audio thread: 3.5x slower). `render-slots.ts` bounds lanes across ALL renders on the machine
+  (`/tmp/midigrep-render-slots-<uid>`, min(cores - 2, RAM GB / 4); `MIDIGREP_RENDER_WORKERS` overrides); a lane keeps its slot
+  while it has a browser. Lanes warm up while the first one plans. `MIDIGREP_RENDER_PARALLEL=0` = the old sequential render.
+  Same output within 1 LSB at 5/7/10/15/40 s windows; shorter windows are also cheaper (ended voices stay connected until the
+  context ends, so a window's cost grows faster than its length).
 - Speed (2026-10-29): every non-local GET (sample packs, site sample maps, GM soundfonts) is served from an on-disk cache
   `.cache/render-samples/` (`sample-cache.ts`; puppeteer request interception; keyed by URL, body stored by sha256, atomic
   renames; a `http://localhost` pack is refetched by every render; otherwise fresh for `MIDIGREP_RENDER_SAMPLE_CACHE_TTL_S` = 600 s, then a conditional GET (ETag/Last-Modified) renews or replaces
