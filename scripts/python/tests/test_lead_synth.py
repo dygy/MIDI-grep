@@ -97,7 +97,7 @@ def test_generator_emits_the_fitted_lead_on_lead_and_chords(tmp_path):
             "--genre", "brazilian_funk", "--num-bars", "16", "--lead-lpf", "9000", "--lead-hpf", "95",
             "--fx-automation", "off"]   # one cutoff on both: what is compared is the fitted chain vs the preset
     outs = {}
-    for tag, extra in (("palette", []), ("fitted", ["--lead-synth", str(sp)])):
+    for tag, extra in (("palette", ["--lead-timbre", "palette"]), ("fitted", ["--lead-synth", str(sp)])):
         o = tmp_path / f"{tag}.strudel"
         r = subprocess.run([sys.executable, str(SCRIPTS / "generate_dynamic_strudel.py"), *base, *extra, "--out", str(o)],
                            capture_output=True, text=True)

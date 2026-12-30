@@ -160,3 +160,4 @@ scripts/editable-pipeline.sh --url "https://youtu.be/..."     # the product path
 - `CLAUDE.md` — build/run + governance + full architecture notes (canonical).
 - `llms-full.txt` — comprehensive reference (scripts, flags, params, file paths).
 - `context/product/`, `context/spec/` — AWOS product definition, roadmap, specs.
+- Synth lead timbre is measured from the melodic stem (scripts/python/synth_timbre.py; `--lead-timbre stem|palette`).

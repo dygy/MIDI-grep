@@ -147,6 +147,10 @@ def estimate(code: str, samples_json: Path | None = None) -> dict:
         starts.append(round(start, 4))
         layers[layer] = layers.get(layer, 0) + 1
 
+    # a measured timbre (synth_timbre.tone_js): `<name>Tone(...)` plays one voice per entry of <name>Voices
+    tones = {m.group(1): m.group(2).count("[")
+             for m in re.finditer(r"^const (\w+)Voices = \[(.*)\]$", code, re.M)}
+
     def chain_param(chain: str, name: str) -> float | None:
         m = re.search(rf"\.{name}\(([\d.]+)\)", chain)
         return float(m.group(1)) if m else None
@@ -158,6 +162,7 @@ def estimate(code: str, samples_json: Path | None = None) -> dict:
             if not bars:
                 continue
             chain = ln[m.end():]
+            voices = next((n for t, n in tones.items() if f"{t}Tone(" in ln), 1)
             sm = re.search(r'\.(?:s|sound)\("([^"]+)"\)', chain)
             sound = sm.group(1) if sm else None
             clip, rel = chain_param(chain, "clip"), chain_param(chain, "release")
@@ -176,7 +181,8 @@ def estimate(code: str, samples_json: Path | None = None) -> dict:
                         hold = min(d * clip, full) if clip is not None else (d if rel is not None else full)
                         add(m.group(1), s, min(hold + release, full) + SAMPLE_END_PAD_S)
                     else:
-                        add(m.group(1), s, d * (clip if clip is not None else 1.0) + release)
+                        for _ in range(voices):
+                            add(m.group(1), s, d * (clip if clip is not None else 1.0) + release)
         if re.match(r'\s*cat\(s\("', ln) or re.match(r'\s*s\("(?:hh|bd|sd|oh)\*', ln):
             if re.match(r'\s*cat\(', ln):
                 bars = re.findall(r's\("([^"]*)"\)', ln)
