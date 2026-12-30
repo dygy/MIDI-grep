@@ -319,6 +319,33 @@ lead-lpf follows the voices' own centroid, instead of whole-mix shares the bass/
 under the stem at 200 Hz-1.3 kHz). The sampled lead/chord high-pass is now derived (the lowest fundamental played, `sample_lead_hpf`),
 not a fixed 300 Hz. `AC_MSOLO=off` skips it.
 
+**Riff re-strikes + loops only for long notes (2026-12-29, sample-instrument; `melodic_shape.pitch_reattacks`,
+`bass_shape.grain_seconds`):** owner: SOLTEIRA "does not sound like SOLTEIRA". Its riff is a 16th-note D6/G6 figure under
+vocal bleed; the stem-wide onset detector saw no onset, so the lead was 2-4 long notes per bar (or silence), and its grain
+loops (1-10 ms at these pitches) froze them into a buzz. Now a written pitch is struck again when the transcriber starts
+it there, its own semitone band rises >= 6 dB and the band is tonal (Otsu over the track's triggers), and a lead grain
+loops only for a note longer than the grain (`leadGrain`). Single renders from each best's knobs, melodic voices alone vs
+the melodic stem (envelope / mel): SOLTEIRA 0.78/0.58 -> 0.86/0.61, Regime 0.72/0.875 -> 0.75/0.88, VAGABUNDO 0.86/0.68 ->
+0.89/0.76, Dumb 0.73/0.68 -> 0.79/0.71, Taka 0.77/0.74 -> 0.78/0.74; full-mix overall within noise (-0.006 .. +0.001).
+The melodic onset F1 falls on all five (the detector does not see the re-strikes). Rejected: dropping every lead loop
+(references -0.010), dropping bass-register notes from the lead (VAGABUNDO -0.008). Synth mode is unchanged.
+Full pipeline, SOLTEIRA sample-instrument: v006 0.8366 / 0.8400 -> v008 0.8410 / 0.8435 (section floor cleared, overall
+0.009 short; the change is within calibration noise). A longer kick one-shot was also rejected (Dumb Blond Bitches -0.005).
+
+**Per-note bass level (2026-12-30, `scripts/python/bass_dynamics.py`):** every written bass note played at the voice gain x
+a per-beat envelope while the stem's notes differ (SOLTEIRA: render/stem per note -3.8 .. +7.1 dB, 5th..95th percentile).
+Closed loop on the bass-alone render the calibrator already makes: the generator's summary lists the note windows
+(`bass_notes`, `bass_sig`), `bass_solo.py measure --notes` reads rms(stem) / rms(solo) per note, `calibrate_dynamic.py`
+composes the median-normalised ratios into the env-correction JSON (`bass_notes`, bounded to the env clamp) and the next
+piece writes them as `bassVel` / `bassLegatoVel` `.velocity()` arrays. The per-bar `bass` curve is held once notes exist
+(one correction, not two); a correction measured on other material (`sig`: bass.mid + bpm + bars) never applies; the first
+render of a track is byte-identical to before. `--bass-dynamics off` disables it. SOLTEIRA sample-instrument, full run:
+0.8410 / 0.8435 -> 0.8478 / 0.8532 (floor 0.85 / 0.84: overall still 0.002 short), synth 0.8329 / 0.8420 -> 0.8469 / 0.8398.
+References, full runs, main -> this branch (re-strikes + bass notes together), sample-instrument: Regime 0.9143 / 0.9057 ->
+0.9164 / 0.9071, VAGABUNDO 0.8630 / 0.8538 -> 0.8703 / 0.8651, Dumb 0.8658 / 0.8716 -> 0.8723 / 0.8807, Taka 0.8861 /
+0.8821 -> 0.8988 / 0.8950; all pass in both modes. Bass-stem envelope corr rose on all four (0.58..0.93 -> 0.87..0.96).
+Open: mix onset_f1 fell on Regime (0.902 -> 0.845) and VAGABUNDO (0.656 -> 0.628).
+
 **Autopilot (2026-11-08, `scripts/python/autopilot.py`; owner: "the orchestrator is too dumb, absolutely unreliable"):**
 `autopilot.py run` is how improvement batches run - not hand-picked tracks. One batch (one at a time, `autopilot.pid`):
 the environment doctor (`doctor.py --fix`: venv imports, Node build, the renderer's Chromium (`~/.cache/puppeteer`; it must LAUNCH - on Node 26 puppeteer's unzip left a 180 KB app, so a truncated build is removed, reinstalled, and unpacked with `ditto` if puppeteer truncates it again), ffmpeg, `bin/clickhouse` on `.clickhouse/db` -

@@ -308,7 +308,7 @@ solo_job() {
   local json="$WORK/$tag.$kind.json" msg="$WORK/$tag.$kind.msg"
   if [ "$kind" = bass ]; then
     render_one "$strudel" "$wav" "$rlog" \
-      && "$PY" "$BSOLO" measure --orig-bass "$GEN_STEMS/bass.wav" --solo "$wav" --master-gain "$MG" --seconds "$SONG_S" --out "$json" 2>"$mlog" \
+      && "$PY" "$BSOLO" measure --orig-bass "$GEN_STEMS/bass.wav" --solo "$wav" --master-gain "$MG" --seconds "$SONG_S" --notes "$WORK/$tag.gen.json" --out "$json" 2>"$mlog" \
       && { echo "[$tag] $(tail -1 "$mlog")" >"$msg"; return 0; }
     rm -f "$json"; echo "[$tag] WARNING: bass-alone measurement failed (see $rlog, $mlog) - bass layers follow the mix band shares this step" >"$msg"
   else

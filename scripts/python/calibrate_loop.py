@@ -242,6 +242,12 @@ def blend_env(used: dict | None, new: dict, alpha: float) -> dict:
         if len(u) != len(curve):
             u = [1.0] * len(curve)
         out["voices"][v] = [round(max(lo, min(hi, (a ** (1 - alpha)) * (b ** alpha))), 4) for a, b in zip(u, curve)]
+    notes = new.get("bass_notes")     # per-note bass multipliers (bass_dynamics.py): the same geometric blend
+    if notes:
+        old = (used or {}).get("bass_notes") or {}
+        uv = old.get("vel", {}) if old.get("sig") == notes.get("sig") else {}
+        out["bass_notes"]["vel"] = {k: round(max(lo, min(hi, (uv.get(k, 1.0) ** (1 - alpha)) * (b ** alpha))), 4)
+                                    for k, b in notes["vel"].items()}
     return out
 
 

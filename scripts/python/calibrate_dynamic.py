@@ -45,6 +45,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bass_dynamics as BD  # noqa: E402
 from compare_audio import FREQ_BANDS  # noqa: E402  (single source for the band edges)
 from melodic_shape import LEAD_CLIP_DEFAULT  # noqa: E402  (the generator's clip when --lead-clip is 0)
 
@@ -235,6 +236,31 @@ def build_env_correction(data: dict, comparison_path: Path, bpm: float | None, b
         voices[v] = [round(clamp(c, ENV_LO, ENV_HI), 4) for c in curve]
     return {"window_s": float(windows[0]["t1"] - windows[0]["t0"]), "bpm": bpm, "bars": bars,
             "clamp": [ENV_LO, ENV_HI], "source": str(comparison_path), "voices": voices}
+
+
+def add_bass_notes(env: dict, bass_solo: Path | None, prev: dict | None) -> None:
+    """Per-note bass multipliers (bass_dynamics.py) from the bass-alone render, kept in the env-correction JSON.
+
+    Once a note loop exists it owns the bass voice's balance in time: it is measured on the voice against its own stem,
+    so the per-bar ``bass`` curve (a mix-section estimate of the same thing) is held rather than applied twice."""
+    before = (prev or {}).get("bass_notes") or None
+    solo = {}
+    if bass_solo is not None:
+        try:
+            solo = json.loads(bass_solo.read_text())
+        except (OSError, ValueError):
+            solo = {}
+    sig = solo.get("sig") or (before or {}).get("sig")
+    if before and before.get("sig") != sig:
+        before = None
+    vel = BD.compose((before or {}).get("vel"), solo.get("notes") or {}, ENV_LO, ENV_HI)
+    if vel is None:
+        vel = (before or {}).get("vel")
+    if not vel or not sig:
+        return
+    env["bass_notes"] = {"sig": sig, "vel": vel}
+    held = ((prev or {}).get("voices") or {}).get("bass")
+    env["voices"]["bass"] = list(held) if held and len(held) == env["bars"] else [1.0] * env["bars"]
 
 
 def main() -> int:
@@ -732,6 +758,8 @@ def main() -> int:
         if args.env_correction_in and args.env_correction_in.exists():
             prev = json.loads(args.env_correction_in.read_text())
         env = build_env_correction(data, args.comparison, args.bpm, args.bars, prev, lead_hpf_moved)
+        if env is not None:
+            add_bass_notes(env, args.bass_solo, prev)
         if env is None:
             print("env-correction: comparison has no section_windows (re-run compare_audio.py); "
                   "nothing written", file=sys.stderr)

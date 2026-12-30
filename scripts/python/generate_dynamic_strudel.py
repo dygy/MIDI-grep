@@ -59,6 +59,7 @@ import bass_register as BR  # noqa: E402  (stem-measured register + octave snap)
 import bass_shape as BS  # noqa: E402  (bass note shape from the stem: hold, glide, sample loop, kick duck)
 import melodic_shape as MS  # noqa: E402  (lead/chords: retrigger only on stem attacks, hold between)
 import drum_pitch as DP  # noqa: E402  (the pitch each stem kick sounds, written per hit)
+import bass_dynamics as BD  # noqa: E402  (per-note bass level measured on the bass-alone render)
 import note_dynamics as ND  # noqa: E402  (per-note lead/chord level measured from the melodic stem, written as .velocity())
 from editability_check import check_editability  # noqa: E402  (spec 003 detector)
 from sound_selector import pick_palette_sound, palette_key  # noqa: E402  (genre palette — no hardcoded names)
@@ -841,6 +842,9 @@ def main() -> int:
                     help="stem=LEAD/CHORDS retrigger only where the melodic stem has a strong onset and hold the note "
                          "(c4@3) until the next onset / the stem going quiet / the bar end (melodic_shape.py), sample "
                          "loop points so a held note sustains; off=the 1-step retrigger stream as transcribed")
+    ap.add_argument("--bass-dynamics", choices=["stem", "off"], default="stem",
+                    help="stem = each written bass note carries the .velocity() the calibrator measured on the bass-alone "
+                         "render against the bass stem (env-correction JSON 'bass_notes'); off = the voice level only")
     ap.add_argument("--env-correction", type=Path, default=None, metavar="PATH",
                     help="JSON from calibrate_dynamic.py --env-correction-out: per-BAR multipliers "
                          "(voices.bass/lead/master) applied to the per-bar gain envelopes, so "
@@ -991,7 +995,12 @@ def main() -> int:
     lead_legato, chord_legato = None, None
     if mev is not None:
         try:
-            lead_bars, chord_bars, melodic_info = MS.shape_melodic(lead_bars, chord_bars, args.bpm, mev)
+            struck = None
+            if not synth and args.lead_midi.exists():     # synth: not measured there, shape unchanged
+                step_s = 60.0 / args.bpm / 4
+                struck = {(int(round(n.start / step_s)), n.pitch % 12)
+                          for i in pretty_midi.PrettyMIDI(str(args.lead_midi)).instruments for n in i.notes}
+            lead_bars, chord_bars, melodic_info = MS.shape_melodic(lead_bars, chord_bars, args.bpm, mev, struck=struck)
             lead_legato = ((melodic_info or {}).get("lead") or {}).pop("legato_bars", None)
             chord_legato = ((melodic_info or {}).get("chords") or {}).pop("legato_bars", None)
         except Exception as exc:  # noqa: BLE001 - an unmeasurable stem must not lose the piece
@@ -1255,10 +1264,32 @@ def main() -> int:
     # comment out to mute, solo, or hot-swap live — the normal live-coding DJ layout. The note
     # material stays in the editable ``let`` arrays above; channels just voice it.
     channels = []  # (label, comment, code)  — code is a top-level pattern (no outer indent)
+    # PER-NOTE BASS LEVEL (bass_dynamics.py): the windows the calibrator measures on the bass-alone render, and the
+    # multipliers it measured there (env-correction JSON), written as .velocity() parallel to the note arrays.
+    bass_arrays = {"bass": (bass_attack_bars if bass_legato_bars else bass_bars) or [], "bassLegato": bass_legato_bars or []}
+    bass_note_list = BD.notes(list(bass_arrays.values()), args.bpm, late)
+    bass_sig = BD.signature(args.bass_midi, args.bpm, nbars)
+    bass_vel = {}
+    if args.bass_dynamics == "stem" and args.env_correction:
+        measured = (json.loads(args.env_correction.read_text()).get("bass_notes") or {})
+        if measured.get("sig") == bass_sig:
+            for name, bars_ in bass_arrays.items():
+                rows_ = BD.velocity_bars(bars_, measured.get("vel") or {}) if bars_ else None
+                if rows_:
+                    bass_vel[name] = rows_
+
+    def _bass_notes_of(name: str) -> str:
+        return f"note(cat(...{name})).velocity(cat(...{name}Vel))" if name in bass_vel else f"note(cat(...{name}))"
+
     if bass_bars:
-        L += [js_array("bass", bass_attack_bars if bass_legato_bars else bass_bars), ""]
+        L += [js_array("bass", bass_arrays["bass"]), ""]
         if bass_legato_bars:
             L += [js_array("bassLegato", bass_legato_bars), ""]
+        if bass_vel:
+            L += ["// per-note bass level measured against the bass stem (bass_dynamics.py): one value per written note.",
+                  "// Set a value to 1 to play that note at the voice level.", ""]
+            for name, rows_ in bass_vel.items():
+                L += [js_array(f"{name}Vel", rows_), ""]
         # bass + sub-sine reinforcement kept together as ONE channel so muting bass mutes its sub.
         # Each line carries ONE baked gain = base * master * per-bar envelope.
         # cut(N): a cut group makes the bass MONOPHONIC — each note chokes the previous, so a
@@ -1271,7 +1302,7 @@ def main() -> int:
             L += [js_array("bassGlide", bass_glide_bars), ""]
         glide = '.glide(cat(...bassGlide))' if bass_glide_bars else ''
         orbit = f'.orbit({BASS_ORBIT})' if bass_duck else ''
-        main_row = f'note(cat(...bass)).s("{bass_sound}")'
+        main_row = f'{_bass_notes_of("bass")}.s("{bass_sound}")'
         if bass_loop_table:
             L += [f"// sample loop [begin, end] (fractions of the grain) per written pitch (midi), measured on the grains:",
                   f"// held notes sustain inside it. Delete a pitch to play its grain once.",
@@ -1283,9 +1314,10 @@ def main() -> int:
                       "// Move a note to `bass` to strike it instead. The click guard is one period of the note.",
                       "const bassLegatoEntry = p => p.withValue(v => { const m = noteToMidi(v.note); const l = bassLoop[Math.round(m)]; "
                       "const a = 1 / (440 * 2 ** ((m - 69) / 12)); return l ? { ...v, begin: l[0], attack: a } : { ...v, attack: a } })", ""]
-                main_row = f'stack(note(cat(...bass)), bassLegatoEntry(note(cat(...bassLegato)))).s("{bass_sound}")'
+                main_row = f'stack({_bass_notes_of("bass")}, bassLegatoEntry({_bass_notes_of("bassLegato")})).s("{bass_sound}")'
             main_row = f'withLoop({main_row})'
-        sub_notes = "stack(note(cat(...bass)), note(cat(...bassLegato)))" if bass_legato_bars else "note(cat(...bass))"
+        sub_notes = (f'stack({_bass_notes_of("bass")}, {_bass_notes_of("bassLegato")})' if bass_legato_bars
+                     else _bass_notes_of("bass"))
         shift = H.late_suffix(late)   # the song's grid phase, the same on every voice
         rows = [f'  {main_row}{fx_no_gain(bass_fx)}{bass_cut}{glide}{orbit}{gain_pattern(bass_env, bass_fx["gain"] * M)}{shift}']
         # one voice per sine of the sub layer (editable on its own): the note, and the note an octave up
@@ -1312,11 +1344,16 @@ def main() -> int:
               f"const legatoAttack = {round(60.0 / args.bpm / 4, 4)}  // s: one grid step to fade the entry in",
               "const noLoopAttack = p => p.withValue(v => ({ ...v, attack: legatoAttack }))", ""]
     elif lead_bars and (lead_loop_table or lead_legato or chord_legato):
-        L += ["// sample loop [begin, end] (fractions of the grain) per written pitch (midi), measured on the grains:",
-              "// held lead/chord notes sustain inside it. Delete a pitch to play its grain once.",
+        grains = BS.grain_seconds(args.pack_dir / "instruments" / "samples.json", lead_sound, lead_loop_table)
+        clip = args.lead_clip if args.lead_clip > 0 else MS.LEAD_CLIP_DEFAULT
+        L += ["// sample loop [begin, end] (fractions of the grain) per written pitch (midi), measured on the grains, and",
+              "// the grain's length in seconds at that pitch. Only a note LONGER than its grain loops (a shorter one plays",
+              "// the grain as cut: a loop of a few ms freezes it into a buzz). Delete a pitch to play its grain once.",
               "const leadLoop = {" + ", ".join(f"{p}: [{b}, {e}]" for p, (b, e) in sorted(lead_loop_table.items())) + "}",
-              "const withLeadLoop = p => p.withValue(v => { const l = leadLoop[Math.round(noteToMidi(v.note))]; "
-              "return l ? { ...v, loop: 1, loopBegin: l[0], loopEnd: l[1] } : v })"]
+              "const leadGrain = {" + ", ".join(f"{p}: {d}" for p, d in sorted(grains.items())) + "}",
+              "const withLeadLoop = p => p.withHap(h => h.withValue(v => { const m = Math.round(noteToMidi(v.note)); "
+              f"const l = leadLoop[m]; return l && h.duration.valueOf() * {clip:g} / cps > leadGrain[m] "
+              "? { ...v, loop: 1, loopBegin: l[0], loopEnd: l[1] } : v }))"]
         if lead_legato or chord_legato:
             L += ["// a pitch change inside a held note (leadLegato / chordsLegato): the same instrument entered at the",
                   "// start of its loop, so it has no new attack. Delete a pitch from leadLoop to retrigger it instead.",
@@ -1547,6 +1584,7 @@ def main() -> int:
                       "bass_note_max_hz": bars_max_hz(bass_bars),
                       # the effective share of the sub layer played an octave up (an int at 0/1, as the binary lever
                       # reported it) and the most the calibrator may ask for (0 = the up sine was refused)
+                      "bass_notes": bass_note_list, "bass_sig": bass_sig, "bass_note_velocity": bool(bass_vel),
                       "sub_up": int(sub_up) if sub_up in (0.0, 1.0) else round(sub_up, 4), "sub_up_max": sub_up_max,
                       "kick_boom": boom_info,
                       "drum_pitch": drum_pitch_info,

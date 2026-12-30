@@ -13,7 +13,9 @@ Here the stem decides, per written trigger:
 3. CHORDS  follow the LEAD's attacks (the stem has one onset stream; the harmony sounds with the note that attacks):
            a chord is kept on a step the lead attacks, and ends at the next lead attack.
 
-4. LEGATO a pitch the transcription changes INSIDE a hold, with no stem onset, is kept when the stem's chroma sounds
+4. RE-STRIKE a pitch struck again in its own band while the stem as a whole shows no onset (``pitch_reattacks``).
+
+5. LEGATO a pitch the transcription changes INSIDE a hold, with no stem onset, is kept when the stem's chroma sounds
            the new pitch classes more than the ones now sounding (``chroma_support``; a flicker the stem does not
            play is dropped). It is written as its own array (``leadLegato`` / ``chordsLegato``), entered at the loop
            of the same instrument with a one-step fade-in and no new attack; the struck note ends where it starts.
@@ -39,6 +41,10 @@ from bass_shape import StemEvidence, otsu
 # renders byte for byte.
 LEAD_CLIP_DEFAULT = 1.3
 
+BAND_LO, BAND_N = 24, 84          # MIDI c1 .. b7: the semitone bands ``pitch_reattacks`` reads
+REATTACK_RISE_DB = 6.0            # a factor of two in amplitude: the band fell below half and came back
+BAND_NEIGHBOURS = 3               # semitones each side a tone must stand above (a minor third)
+
 
 @dataclass
 class Event:
@@ -59,7 +65,64 @@ def load_evidence(stem_path, *, strong_only: bool = False) -> StemEvidence:
     hop = ev.HOP * 2
     ev.chroma = librosa.feature.chroma_cqt(y=y, sr=ev.SR, hop_length=hop, bins_per_octave=36)
     ev.chroma_hop_s = hop / ev.SR
+    # level (dB) of each semitone's own band over time, on the chroma's clock (``pitch_reattacks``)
+    ev.band_db = 20 * np.log10(np.abs(librosa.cqt(y, sr=ev.SR, hop_length=hop, fmin=float(librosa.midi_to_hz(BAND_LO)),
+                                                  n_bins=BAND_N, filter_scale=0.5)) + 1e-6)
     return ev
+
+
+def _rows(token: str, n_rows: int) -> list[int]:
+    """Band rows of a note or chord token's pitches that the band table holds."""
+    rows = [(int(o) + 1) * 12 + _NAMES.index(n) - BAND_LO for n, o in re.findall(r"([a-g]s?)(-?\d+)", token)]
+    return [r for r in rows if 0 <= r < n_rows]
+
+
+def prominence(ev: StemEvidence, token: str, step: int, step_dur: float) -> float:
+    """dB by which the token's loudest pitch band stands above the median of its neighbouring semitones during the
+    step: a tone is high, broadband bleed (voice, drums) is near zero."""
+    band, hop_s = ev.band_db, ev.chroma_hop_s
+    a = max(0, int(round(step * step_dur / hop_s)))
+    seg = band[:, a:max(a + 1, int(round((step + 1) * step_dur / hop_s)))]
+    if not seg.size:
+        return 0.0
+    v, best = seg.max(axis=1), 0.0
+    for r in _rows(token, len(v)):
+        near = [v[j] for j in range(r - BAND_NEIGHBOURS, r + BAND_NEIGHBOURS + 1) if 0 <= j < len(v) and j != r]
+        best = max(best, float(v[r] - np.median(near)))
+    return best
+
+
+def pitch_reattacks(events: list[Event], ev: StemEvidence, step_dur: float,
+                    struck: set[tuple[int, int]] | None) -> set[int]:
+    """The steps whose written pitch is struck again in ITS OWN band. The stem's onset detector reads the whole
+    spectrum, so a riff re-striking one pitch under louder material (SOLTEIRA: a 16th-note D6 figure under vocal
+    bleed) has no onset there and was written as a few long held notes - the riff's rhythm was gone. A step counts
+    when all three hold: the transcriber starts a note of that pitch class on it (``struck``: (step, pitch class)),
+    the pitch's band rises by ``REATTACK_RISE_DB`` from its lowest point around the step's start, and the band is a
+    tone there (``prominence`` at or above the Otsu split of the prominences of all the track's written triggers).
+    Without ``struck`` or band evidence: nothing."""
+    band = getattr(ev, "band_db", None)
+    if band is None or not struck or not events:
+        return set()
+    hop_s = ev.chroma_hop_s
+    tonal = [prominence(ev, e.token, e.step, step_dur) for e in events]
+    cut = otsu(np.asarray(tonal))
+    out: set[int] = set()
+    for e, pr in zip(events, tonal):
+        if cut is not None and pr < cut:
+            continue
+        a, m, b, c = (max(0, int(round((e.step + k) * step_dur / hop_s))) for k in (-0.75, -0.25, 0.25, 0.75))
+        for r in _rows(e.token, len(band)):
+            if (e.step, (r + BAND_LO) % 12) not in struck:
+                continue
+            pre = band[r, a:b + 1]
+            if not pre.size or not band[r, m:c + 1].size:
+                continue
+            lo = int(np.argmin(pre))
+            if float(band[r, a + lo:c + 1].max() - pre[lo]) >= REATTACK_RISE_DB:
+                out.add(e.step)
+                break
+    return out
 
 
 def silent_after(ev: StemEvidence, t: float, horizon_s: float) -> float:
@@ -268,12 +331,15 @@ def shape_voice(events: list[Event], keep: set[int], bounds: set[int], ev: StemE
 
 
 def shape_melodic(lead_bars: list[str], chord_bars: list[str] | None, bpm: float, ev: StemEvidence,
-                  quantize: int = 16) -> tuple[list[str], list[str] | None, dict]:
+                  quantize: int = 16, struck: set[tuple[int, int]] | None = None
+                  ) -> tuple[list[str], list[str] | None, dict]:
     """Lead (and chord) 1-step bars -> bars that retrigger only on stem attacks and hold between them."""
     nbars = len(lead_bars)
     step_dur = 60.0 / bpm * 4 / quantize
     lead_ev = parse_events(lead_bars, quantize)
     att = attack_steps(lead_ev, ev, step_dur)
+    restruck = pitch_reattacks(lead_ev, ev, step_dur, struck) - att
+    att |= restruck
     added = missed_attacks(lead_ev, ev, step_dur, nbars * quantize)
     lead_ev = sorted(lead_ev + added, key=lambda e: e.step)
     att = att | {e.step for e in added}
@@ -285,4 +351,5 @@ def shape_melodic(lead_bars: list[str], chord_bars: list[str] | None, bpm: float
         chord_out, chord_info = shape_voice(parse_events(chord_bars, quantize), att, att, ev, step_dur, nbars,
                                             quantize)
     return lead_out, chord_out, {"lead": lead_info, "chords": chord_info, "attacks": len(att), "attacks_added": len(added),
+                                 "pitch_reattacks": len(restruck),
                                  "stem_attacks": int(len(ev.attacks))}

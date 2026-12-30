@@ -59,11 +59,13 @@ def _load(path: Path, seconds: float | None) -> np.ndarray:
     return y
 
 
-def measure(orig_bass: Path, solo_render: Path, master_gain: float = 1.0, seconds: float | None = None) -> dict:
+def measure(orig_bass: Path, solo_render: Path, master_gain: float = 1.0, seconds: float | None = None,
+            summary: dict | None = None) -> dict:
     """{"level_orig": {band: P(stem) * master_gain^2}, "level_render": {band: P(solo)}, "ratio": {band: orig/render}}.
     A band where the original bass has no energy gives ratio None (no evidence; nothing may be driven by it)."""
-    po = band_power(_load(orig_bass, seconds))
-    ps = band_power(_load(solo_render, seconds))
+    yo, ys = _load(orig_bass, seconds), _load(solo_render, seconds)
+    po = band_power(yo)
+    ps = band_power(ys)
     total_o = max(sum(po.values()), EPS)
     out: dict = {"master_gain": master_gain, "level_orig": {}, "level_render": {}, "ratio": {}}
     for band in po:
@@ -71,6 +73,10 @@ def measure(orig_bass: Path, solo_render: Path, master_gain: float = 1.0, second
         out["level_orig"][band], out["level_render"][band] = lo, lr
         usable = po[band] > BAND_MIN_FRAC * total_o     # a band the stem itself barely occupies carries no evidence
         out["ratio"][band] = (lo / max(lr, EPS)) if usable else None
+    if summary and summary.get("bass_notes"):     # per-note level of the same render (bass_dynamics.py)
+        import bass_dynamics
+        out["sig"] = summary.get("bass_sig")
+        out["notes"] = bass_dynamics.ratios(yo, ys, SR, summary["bass_notes"])
     return out
 
 
@@ -86,6 +92,7 @@ def main() -> int:
     m.add_argument("--master-gain", type=float, default=1.0,
                    help="the generator's master gain (every voice is played at it): the stem is compared at that level")
     m.add_argument("--seconds", type=float, default=None)
+    m.add_argument("--notes", type=Path, default=None, help="the generator summary of the rendered piece (bass_notes)")
     m.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     if a.cmd == "solo":
@@ -95,7 +102,13 @@ def main() -> int:
             return 3
         a.dst.write_text(text)
         return 0
-    res = measure(a.orig_bass, a.solo, a.master_gain, a.seconds)
+    summary = None
+    if a.notes is not None:
+        try:
+            summary = json.loads(a.notes.read_text())
+        except (OSError, ValueError) as e:
+            print(f"WARNING bass_solo: cannot read {a.notes} ({e}); no per-note levels", file=sys.stderr)
+    res = measure(a.orig_bass, a.solo, a.master_gain, a.seconds, summary)
     a.out.write_text(json.dumps(res, indent=2) + "\n")
     r = res["ratio"]
     print("bass voice level ratio (orig/render, power): " + "  ".join(
