@@ -14,10 +14,11 @@ drop never reached it. Per bar (one bar = one cycle of the song's grid) this mea
 Only the melodic cutoff is played (lead and chords). The bass and drum cutoffs follow which notes and hits sound, and
 tails / autocorrelation are recorded only: too few free decays for a per-bar reverb, no way to separate a delay.
 
-Rule (``lpf_bars``): the calibrated static low-pass belongs to the typical (median) bar. A bar whose stem bandwidth
-differs beyond the noise gets ``static x bar / median``; a closing bar is never darker than the original's own bandwidth
-in that bar, nor than the highest fundamental written in it. The calibrator's ``--lead-lpf`` therefore scales the whole
-trajectory. No bar differs -> None, and the piece is written as before.
+Rule (``lpf_bars``), open only: the calibrated static low-pass is the floor and belongs to the typical (median) bar. A bar
+whose stem bandwidth is wider beyond the noise gets ``static x bar / median``; every other bar keeps the static value.
+The calibrator's ``--lead-lpf`` therefore scales the whole curve. No bar opens -> None, and the piece is written as
+before. Closing the filter where the original is darker was measured and rejected: with the knobs unchanged it lowered
+the overall score of all four references in both modes (up to -0.004) and brightness by up to 0.08.
 """
 from __future__ import annotations
 
@@ -156,9 +157,8 @@ def measure(stems_dir: Path, bpm: float, nbars: int, cache: Path | None = None) 
     return out
 
 
-def lpf_bars(state: dict, static_hz: float, top_hz: list[float]) -> list[int] | None:
-    """One low-pass cutoff per bar, or None when every bar keeps ``static_hz``. ``top_hz``: the highest fundamental
-    written in each bar (0 = none)."""
+def lpf_bars(state: dict, static_hz: float) -> list[int] | None:
+    """One low-pass cutoff per bar, never below ``static_hz``; None when every bar keeps it."""
     raw = state["cutoff_hz"]
     # 3-bar median: one odd bar (a riser, a cymbal bleeding in) is not a filter move
     smooth = [float(np.median([c for c in raw[max(0, i - 1):i + 2] if c])) if c else None for i, c in enumerate(raw)]
@@ -168,13 +168,10 @@ def lpf_bars(state: dict, static_hz: float, top_hz: list[float]) -> list[int] | 
     ref = float(np.median(known))
     static = int(round(static_hz))
     out = []
-    for i, c in enumerate(smooth):
+    for c in smooth:
         value = static
-        if c and abs(math.log2(c / ref)) > NOISE_SIGMAS * state["noise_oct"]:
-            value = static * c / ref
-            if c < ref:
-                value = min(static, max(value, c, top_hz[i] if i < len(top_hz) else 0.0))
-            value = int(round(min(value, max(static, MAX_HZ))))
+        if c and math.log2(c / ref) > NOISE_SIGMAS * state["noise_oct"]:
+            value = int(round(min(static * c / ref, max(static, MAX_HZ))))
         out.append(value)
     return None if all(v == static for v in out) else out
 

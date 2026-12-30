@@ -847,7 +847,7 @@ def main() -> int:
                     help="stem = each written bass note carries the .velocity() the calibrator measured on the bass-alone "
                          "render against the bass stem (env-correction JSON 'bass_notes'); off = the voice level only")
     ap.add_argument("--fx-automation", choices=("auto", "off"), default="auto",
-                    help="auto: the lead/chord .lpf moves per bar with the melodic stem's bandwidth (fx_automation.py)")
+                    help="auto: the lead/chord .lpf opens per bar where the melodic stem is brighter (fx_automation.py)")
     ap.add_argument("--env-correction", type=Path, default=None, metavar="PATH",
                     help="JSON from calibrate_dynamic.py --env-correction-out: per-BAR multipliers "
                          "(voices.bass/lead/master) applied to the per-bar gain envelopes, so "
@@ -1409,26 +1409,21 @@ def main() -> int:
                         ("chordsLegato", "chordsLegatoVel")):
             if nm in dyn:
                 L += [js_array(arr, dyn[nm]), ""]
-    # the lead/chord low-pass follows the melodic stem bar by bar (fx_automation.py); unchanged when nothing moves
+    # the lead/chord low-pass opens where the melodic stem is brighter (fx_automation.py); unchanged when nothing does
     if args.fx_automation == "auto" and (lead_bars or chord_bars) and (args.stems_dir / "melodic.wav").exists():
         static_lpf = int(round(spec["lpf"])) if args.lead_synth is not None else args.lead_lpf
         try:
             # beside the track's other analyses; `.pipeline/stems` (the stage-3c view) already is inside `.pipeline`
             cache_dir = source_stems.parent if source_stems.parent.name == ".pipeline" else source_stems / ".pipeline"
             state = FX.measure(args.stems_dir, args.bpm, nbars, cache_dir / "fx_state.json")
-            tops = [0.0] * nbars
-            for voice in (lead_bars, lead_legato, chord_bars, chord_legato):
-                for i, bar in enumerate((voice or [])[:nbars]):
-                    for p in _chord_bars_pitches([bar]):
-                        tops[i] = max(tops[i], 440.0 * 2 ** ((p - 69) / 12))
-            moved = FX.lpf_bars(state["melodic"], static_lpf, tops)
+            moved = FX.lpf_bars(state["melodic"], static_lpf)
         except Exception as exc:  # noqa: BLE001 - an unmeasurable stem keeps the static filter
             print(f"WARNING fx-automation: not applied ({exc})", file=sys.stderr)
             moved = None
         if moved:
             lead_voice = lead_voice.replace(f".lpf({static_lpf})", FX.pattern(moved))
-            L += ["// lead/chord .lpf is one value per bar: it follows the melodic stem's bandwidth (fx_automation.py);",
-                  f"// {static_lpf} Hz is the typical bar. Replace the pattern with one number to hold the filter still.", ""]
+            L += ["// lead/chord .lpf is one value per bar: it opens where the melodic stem is brighter (fx_automation.py);",
+                  f"// {static_lpf} Hz is the floor. Replace the pattern with one number to hold the filter still.", ""]
     lead_clip = args.lead_clip if args.lead_clip > 0 else MS.LEAD_CLIP_DEFAULT
     if lead_bars:
         L += [js_array("lead", lead_bars), ""]

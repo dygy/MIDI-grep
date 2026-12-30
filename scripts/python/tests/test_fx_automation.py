@@ -38,32 +38,29 @@ def _state(tmp_path: Path, cutoffs, name="melodic"):
     return FX.measure(tmp_path, BPM, len(cutoffs), tmp_path / "fx.json")[name]
 
 
-def test_a_known_sweep_is_followed_and_the_typical_bar_keeps_the_static_value(tmp_path):
-    cuts = [8000] * 6 + [4000, 2000, 1000] + [8000] * 6
-    state = _state(tmp_path, cuts)
-    bars = FX.lpf_bars(state, 6000, [0.0] * len(cuts))
-    assert bars[0] == bars[-2] == 6000
-    assert bars[6] > bars[7] >= bars[8]          # closing, bar by bar (3-bar median on the edges)
-    assert bars[7] == pytest.approx(state["cutoff_hz"][7], rel=0.05)   # the original's own bandwidth is the floor
+def test_a_known_opening_sweep_is_followed_and_the_typical_bar_keeps_the_static_value(tmp_path):
+    cuts = [2000] * 6 + [4000, 8000, 16000] + [2000] * 6
+    bars = FX.lpf_bars(_state(tmp_path, cuts), 3000)
+    assert bars[0] == bars[-2] == 3000
+    assert bars[6] < bars[7] <= bars[8]          # opening, bar by bar (3-bar median on the edges)
+    assert bars[7] == pytest.approx(3000 * 8 / 2, rel=0.15)
 
 
-def test_closing_is_never_darker_than_the_original_or_the_highest_note(tmp_path):
-    cuts = [8000] * 6 + [2000] * 3
-    state = _state(tmp_path, cuts)
-    # a static value below the original's typical bandwidth: the closed bars stop at the original's own
-    bars = FX.lpf_bars(state, 3000, [0.0] * 9)
-    assert bars[7] >= 0.95 * state["cutoff_hz"][7]
-    assert FX.lpf_bars(state, 6000, [2500.0] * 9)[7] == 2500
+def test_a_darker_section_never_closes_the_filter_below_the_static_value(tmp_path):
+    state = _state(tmp_path, [8000] * 6 + [2000] * 3)
+    assert FX.lpf_bars(state, 6000) is None
+    bars = FX.lpf_bars(_state(tmp_path, [8000] * 6 + [1000] * 3 + [16000] * 3), 6000)
+    assert min(bars) == 6000 and max(bars) > 6000
 
 
-def test_a_brighter_section_opens_above_the_static_value(tmp_path):
-    bars = FX.lpf_bars(_state(tmp_path, [3000] * 6 + [12000] * 3), 6000, [0.0] * 9)
-    assert bars[0] == 6000 and bars[7] == FX.MAX_HZ          # 6000 x 4, capped at the top of the scored range
+def test_an_opened_bar_is_capped_at_the_top_of_the_scored_range(tmp_path):
+    bars = FX.lpf_bars(_state(tmp_path, [3000] * 6 + [12000] * 3), 6000)
+    assert bars[0] == 6000 and bars[7] == FX.MAX_HZ          # 6000 x 4
 
 
 def test_nothing_moves_on_a_steady_or_silent_stem(tmp_path):
-    assert FX.lpf_bars(_state(tmp_path, [5000] * 8), 6000, [0.0] * 8) is None
-    assert FX.lpf_bars(_state(tmp_path, [None] * 4), 6000, [0.0] * 4) is None
+    assert FX.lpf_bars(_state(tmp_path, [5000] * 8), 6000) is None
+    assert FX.lpf_bars(_state(tmp_path, [None] * 4), 6000) is None
 
 
 def test_cache_is_reused_until_the_stem_changes(tmp_path):
@@ -130,10 +127,10 @@ def test_generator_output_is_byte_identical_when_nothing_varies(tmp_path):
     assert _generate(stems, "auto") == _generate(stems, "off")
 
 
-def test_generator_writes_the_sweep_as_a_per_bar_pattern_on_the_lead(tmp_path):
-    stems = _track(tmp_path, [8000] * 8 + [1500] * 4)
+def test_generator_writes_the_opening_as_a_per_bar_pattern_on_the_lead(tmp_path):
+    stems = _track(tmp_path, [3000] * 8 + [14000] * 4)
     auto, off = _generate(stems, "auto"), _generate(stems, "off")
     assert '.lpf("<' not in off and auto.count('.lpf("<') >= 1
     values = auto.split('.lpf("<')[1].split('>")')[0].split()
-    assert len(values) == 12 and int(values[10]) < int(values[2])
+    assert len(values) == 12 and int(values[10]) > int(values[2])
     assert (stems / ".pipeline" / "fx_state.json").exists()
