@@ -377,6 +377,15 @@ or the nearest track's) earns the short `WARM_ITERS` budget only while cal1 repr
 gate lifts the cap to `MAX_ITERS` (Sem Aliança synth: the cap stopped a moving search below the floor; 0.757 -> 0.7795). BibiBabydoll synth: a neighbour promised 0.762, cal1 scored 0.687, and 3 renders
 ended with sub_bass/bass +14.6 / -15.3 points off - most failing tracks start from a neighbour.
 
+**Lead/chord filter automation (2026-12-30, `scripts/python/fx_automation.py`):** per bar and stem it measures the 99 %
+occupied bandwidth (noise = how far two halves of a bar differ), free-decay T60 and onset autocorrelation
+(`.pipeline/fx_state.json`, keyed by stem hash, bpm, bars). Only the melodic bandwidth is played: a bar beyond twice the noise
+gets `.lpf` = static x bar / median as a per-bar pattern on lead and chords, a closing bar never darker than the stem's own
+bandwidth there nor than its highest written fundamental; `--lead-lpf` scales the trajectory; nothing moves = the same bytes
+(`--fx-automation off` for A/B). Reverb, delay, pump and drive are NOT automated (SOLTEIRA's melodic stem has 5 free tails).
+The score effect is within noise: same knobs, 5 tracks x 2 modes, overall -0.004..+0.001, mel_corr mostly +0.004..+0.02,
+brightness mostly down (up to -0.08). It is there for the audible sweep, not for the score.
+
 **RAM guard (2026-11-08, `scripts/python/mem_guard.py`):** mistral-small (~14 GB) was loaded with ~6 GB available - 16.8
 of 17 GB swap, the swap files ate the disk. Both Ollama calls (stage 1b `genre_text.py`, stage 11 visuals) wait up to
 `MIDIGREP_MEM_WAIT_S` (600 s) for the model's own size (Ollama `/api/tags`) to be available, else skip with the reason
