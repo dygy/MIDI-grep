@@ -40,10 +40,11 @@ def test_fill_writes_the_unread_hits_of_a_library_kick_at_the_common_reading():
         hits.append({"time": t, "type": "bd"})
     plain = DP.hit_ratios(y, SR, hits, "bd", shot)
     filled = DP.hit_ratios(y, SR, hits, "bd", shot, fill=True)
-    assert len(plain) == 16 and len(filled) == 20
+    # an extracted one-shot (plain) decides every hit by spectrum match (`sample-chroma`), a library one by fill
+    assert len(plain) == 20 and len(filled) == 20
     common = np.median(list(plain.values()))
     assert common == pytest.approx(36.0 / 48.0, rel=0.03)
-    assert all(filled[h["time"]] == pytest.approx(common) for h in hits if h["time"] not in plain)
+    assert all(filled[h["time"]] == pytest.approx(common) for i, h in enumerate(hits) if i % 5 == 4)
 
 
 def test_the_palette_drum_machine_kick_is_recorded_with_a_readable_tail():

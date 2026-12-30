@@ -367,6 +367,18 @@ Taka 0.865/0.840 -> 0.881/0.862; mel_corr up on all five, brightness lower on fo
 Rejected by measurement: measured partials on the BASS (all five lower, up to -0.13: the saw layer carries band balance)
 and measured ADSR (onset_f1 -0.02..-0.14).
 
+**Kick pitch chosen by spectrum match (2026-12-30, `drum_pitch._choose_by_match`, sample-instrument):** Sem Aliança no
+Dedo's render drums had chroma -0.05 against the stem in whole sections: the merge of hit readings into one "common pitch"
+took the scatter of unreadable hits for noise, so 301 of 321 kicks played the one-shot's 47.7 Hz where the stem sits at
+53 Hz. Each hit of an extracted one-shot is now written at whichever measured pitch (common reading, 1, any pitch four
+clean reads share, its own reading) makes the resampled one-shot match the hit's low-band spectrum best. Single renders at
+best knobs, main -> fix (overall / section): Sem 0.835 / 0.812 -> 0.844 / 0.822 (chroma 0.42 -> 0.50), Tatuagem 0.853 /
+0.875 -> 0.856 / 0.881, VAGABUNDO 0.871 / 0.866 -> 0.876 / 0.871; Enter, VEM CÁ, Regime, Dumb, Taka within noise. The
+synth drum bank is unchanged. Rejected: merge only disagreeing reads (Dumb 0.870 -> 0.803 without the common retune),
+free semitone template search (Dumb 0.803, Enter -0.008). Open: one one-shot per track cannot follow a kick whose timbre
+changes by section; Enter/Tatuagem/VEM CÁ brightness (quiet frames: digital silence where the stem has hiss; Tatuagem's
+drum highs).
+
 **Autopilot (2026-11-08, `scripts/python/autopilot.py`; owner: "the orchestrator is too dumb, absolutely unreliable"):**
 `autopilot.py run` is how improvement batches run - not hand-picked tracks. One batch (one at a time, `autopilot.pid`):
 the environment doctor (`doctor.py --fix`: venv imports, Node build, the renderer's Chromium (`~/.cache/puppeteer`; it must LAUNCH - on Node 26 puppeteer's unzip left a 180 KB app, so a truncated build is removed, reinstalled, and unpacked with `ditto` if puppeteer truncates it again), ffmpeg, `bin/clickhouse` on `.clickhouse/db` -
