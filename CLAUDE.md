@@ -382,7 +382,7 @@ occupied bandwidth (noise = how far two halves of a bar differ), free-decay T60 
 (`.pipeline/fx_state.json`, keyed by stem hash, bpm, bars). Only the melodic bandwidth is played, and only OPENING: a bar
 wider than the median beyond twice the noise gets `.lpf` = static x bar / median as a per-bar pattern on lead and chords;
 no bar goes below the calibrated static value; `--lead-lpf` scales the curve; nothing opens = the same bytes
-(`--fx-automation off` for A/B). Following the original DOWN too (closing sweeps, SOLTEIRA's melodic stem sits at 1.2 kHz
+(`--fx-automation off` for A/B). A fitted synth lead (`--lead-synth`) keeps its one cutoff. Following the original DOWN too (closing sweeps, SOLTEIRA's melodic stem sits at 1.2 kHz
 in bars 8-12) was rejected: same knobs, all four references in both modes lost overall (up to -0.004) and brightness (up
 to -0.08). Reverb, delay, pump and drive are NOT automated (SOLTEIRA's melodic stem has 5 free tails).
 

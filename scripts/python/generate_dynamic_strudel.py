@@ -1410,8 +1410,10 @@ def main() -> int:
             if nm in dyn:
                 L += [js_array(arr, dyn[nm]), ""]
     # the lead/chord low-pass opens where the melodic stem is brighter (fx_automation.py); unchanged when nothing does
-    if args.fx_automation == "auto" and (lead_bars or chord_bars) and (args.stems_dir / "melodic.wav").exists():
-        static_lpf = int(round(spec["lpf"])) if args.lead_synth is not None else args.lead_lpf
+    # not on a fitted synth lead (--lead-synth): its cutoff and filter envelope were fitted together, never measured with a curve
+    if (args.fx_automation == "auto" and args.lead_synth is None and (lead_bars or chord_bars)
+            and (args.stems_dir / "melodic.wav").exists()):
+        static_lpf = args.lead_lpf
         try:
             # beside the track's other analyses; `.pipeline/stems` (the stage-3c view) already is inside `.pipeline`
             cache_dir = source_stems.parent if source_stems.parent.name == ".pipeline" else source_stems / ".pipeline"
