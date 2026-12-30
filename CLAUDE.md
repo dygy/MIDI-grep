@@ -346,6 +346,17 @@ References, full runs, main -> this branch (re-strikes + bass notes together), s
 0.8821 -> 0.8988 / 0.8950; all pass in both modes. Bass-stem envelope corr rose on all four (0.58..0.93 -> 0.87..0.96).
 Open: mix onset_f1 fell on Regime (0.902 -> 0.845) and VAGABUNDO (0.656 -> 0.628).
 
+**Synth lead timbre from the stem (2026-12-30, `scripts/python/synth_timbre.py`, `--lead-timbre stem|palette`):** owner:
+SOLTEIRA synth is "a different song" (preset `gm_lead_2_sawtooth`). The synth lead/chords now play what `melodic.wav` sounds
+like at the WRITTEN notes: harmonic k = its share of the note's power (median over notes, inter-harmonic level subtracted),
+written as ONE stock oscillator (nearest family, level = power above harmonic 3) + sines on harmonics 1-3, plus `.noise()`
+from the stem's noise share. No `.partials([..])`: the owner's player (strudel-client, superdough 1.2.5) has no custom
+waveform. Single renders at each best synth knobs, palette -> measured (overall / section-aware): SOLTEIRA 0.847/0.841 ->
+0.848/0.850, Regime 0.926/0.907 -> 0.923/0.906, VAGABUNDO 0.860/0.822 -> 0.865/0.832, Dumb 0.815/0.797 -> 0.812/0.803,
+Taka 0.865/0.840 -> 0.881/0.862; mel_corr up on all five, brightness lower on four (knobs were tuned on the preset).
+Rejected by measurement: measured partials on the BASS (all five lower, up to -0.13: the saw layer carries band balance)
+and measured ADSR (onset_f1 -0.02..-0.14).
+
 **Autopilot (2026-11-08, `scripts/python/autopilot.py`; owner: "the orchestrator is too dumb, absolutely unreliable"):**
 `autopilot.py run` is how improvement batches run - not hand-picked tracks. One batch (one at a time, `autopilot.pid`):
 the environment doctor (`doctor.py --fix`: venv imports, Node build, the renderer's Chromium (`~/.cache/puppeteer`; it must LAUNCH - on Node 26 puppeteer's unzip left a 180 KB app, so a truncated build is removed, reinstalled, and unpacked with `ditto` if puppeteer truncates it again), ffmpeg, `bin/clickhouse` on `.clickhouse/db` -

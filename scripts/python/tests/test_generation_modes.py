@@ -129,7 +129,8 @@ def test_synth_header_and_detector_verdict(outputs):
 def test_synth_sounds_come_from_the_genre_palette(outputs):
     _, code, summary = outputs["synth"]
     palette = _palette_sounds(GENRE)
-    picks = [summary["bass_sound"], summary["lead_sound"]]
+    # the lead is either the palette pick or the timbre measured on the melodic stem (synth_timbre.py): stock oscillators
+    picks = [summary["bass_sound"]] + ([] if summary["lead_timbre"] else [summary["lead_sound"]])
     assert picks and all(p in palette for p in picks), (picks, sorted(palette))
     # every chained instrument in the code is a palette sound or a built-in oscillator (the
     # sub-sine reinforcement layer); no sample-pack name sneaks through

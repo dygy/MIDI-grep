@@ -62,6 +62,7 @@ import melodic_shape as MS  # noqa: E402  (lead/chords: retrigger only on stem a
 import drum_pitch as DP  # noqa: E402  (the pitch each stem kick sounds, written per hit)
 import bass_dynamics as BD  # noqa: E402  (per-note bass level measured on the bass-alone render)
 import note_dynamics as ND  # noqa: E402  (per-note lead/chord level measured from the melodic stem, written as .velocity())
+import synth_timbre as ST  # noqa: E402  (synth mode: the lead's harmonics measured on the melodic stem, note by note)
 from editability_check import check_editability  # noqa: E402  (spec 003 detector)
 from sound_selector import pick_palette_sound, palette_key  # noqa: E402  (genre palette — no hardcoded names)
 from strudel_validation import VALID_SOUNDS  # noqa: E402  (library sound catalog)
@@ -729,6 +730,9 @@ def main() -> int:
     ap.add_argument("--lead-sound", default=None,
                     help="tracklead (custom, sample-instrument default) or a library sound "
                          "(synth default: the genre palette's lead pick)")
+    ap.add_argument("--lead-timbre", choices=("stem", "palette"), default="stem",
+                    help="synth mode: stem=the lead/chords play the harmonics and noise share measured on melodic.wav at "
+                         "the written notes (synth_timbre.py) [default]; palette=the genre palette's preset")
     ap.add_argument("--lead-synth", type=Path, default=None,
                     help="synth mode: JSON lead spec fitted by fit_lead_synth.py (lead_synth.spec_from) — the lead and "
                          "harmony voices play a plain oscillator with the fitted unison/detune/ADSR/filter-envelope "
@@ -888,6 +892,8 @@ def main() -> int:
     # the lead's sound + low-pass as one chain: the palette preset, or the fitted synth controls
     lead_voice = f'.s("{lead_sound}").lpf({args.lead_lpf})'
     lead_synth_gain = 1.0
+    # measured timbre: the harmonics themselves carry the register, so no octave shift is derived for the preset
+    stem_lead = synth and args.lead_timbre == "stem" and args.lead_synth is None and (args.stems_dir / "melodic.wav").is_file()
     if args.lead_synth is not None:
         if not synth:
             ap.error("--lead-synth needs --mode synth")
@@ -959,7 +965,8 @@ def main() -> int:
         lead_win = LEGACY_LEAD_WINDOW
     blo, bhi = bass_win
 
-    lead_oct, lead_partial, lead_dec = _octave(args.lead_octave, args.stems_dir / "melodic.wav", args.lead_midi,
+    lead_octave_arg = 0 if stem_lead and str(args.lead_octave) == "auto" else args.lead_octave
+    lead_oct, lead_partial, lead_dec = _octave(lead_octave_arg, args.stems_dir / "melodic.wav", args.lead_midi,
                                      lead_win[0], lead_win[1], lead_sound)
     llo, lhi = lead_win[0] + 12 * lead_oct, lead_win[1] + 12 * lead_oct
     if args.rhythm == "onset":
@@ -1427,6 +1434,18 @@ def main() -> int:
             L += ["// lead/chord .lpf is one value per bar: it opens where the melodic stem is brighter (fx_automation.py);",
                   f"// {static_lpf} Hz is the floor. Replace the pattern with one number to hold the filter still.", ""]
     lead_clip = args.lead_clip if args.lead_clip > 0 else MS.LEAD_CLIP_DEFAULT
+    lead_timbre = None
+    if stem_lead:
+        # measured on the stems as they are: the written notes sit ``offset_s`` later (every voice plays `.late()`)
+        lead_timbre = ST.measure(source_stems / "melodic.wav", [lead_bars, chord_bars], args.bpm, offset_s)
+        if lead_timbre is None:
+            print(f"WARNING lead timbre: too few measurable notes in melodic.wav - using {lead_sound}", file=sys.stderr)
+        else:
+            L += [*ST.tone_js("lead", lead_timbre), ""]
+            # the oscillators are named by the tone's layers; the filter (static or per bar) stays
+            lead_voice = lead_voice.replace(f'.s("{lead_sound}")', "")
+            lead_sound = "measured"
+            lead_row, chord_row = f"leadTone({lead_row})", f"leadTone({chord_row})"
     if lead_bars:
         L += [js_array("lead", lead_bars), ""]
         if lead_legato:
@@ -1595,7 +1614,7 @@ def main() -> int:
     print(json.dumps({"out": str(out), "mode": args.mode, "polyphony": poly, "bass_bars": len(bass_bars or []),
                       "lead_bars": len(lead_bars or []), "drums": bool(detected),
                       "drum_mode": args.drum_mode,
-                      "bass_sound": bass_sound, "lead_sound": lead_sound,
+                      "bass_sound": bass_sound, "lead_sound": lead_sound, "lead_timbre": lead_timbre,
                       "bass_shape": shape_info, "melodic_shape": melodic_info, "lead_loops": lead_loop_stats, "bass_loops": loop_stats, "bass_duck_diag": duck_diag,
                       "bass_duck": ({k: getattr(bass_duck, k) for k in ("depth_db", "onset_s", "attack_s", "depth", "sigma", "kicks")}
                                     if bass_duck else None),
