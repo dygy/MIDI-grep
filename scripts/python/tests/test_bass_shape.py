@@ -240,15 +240,29 @@ def test_synth_mode_gets_held_notes_without_sample_loops(tmp_path):
 def test_synth_bass_lpf_keeps_the_oscillator_derivation(tmp_path):
     """A raw sawtooth's harmonics are not the stem's: the sounding-energy rolloff (3284 Hz on Regime) is for the
     sample layer only; synth mode keeps the median 85 % rolloff over all frames (538 Hz)."""
+    # The values are measured on the track's current stems (a Demucs re-run moves them by a few %: 538 -> 560 on the
+    # 2026-12-29 stems), so the test checks the derivation, not a pinned number: each mode's cutoff is its own rule's
+    # rolloff of the bass stem (within the grid view's shift, a few %), and the two rules stay far apart.
     code, summary = _generate(tmp_path, mode="synth")
-    assert summary["bass_lpf_analysis"] == 538
-    assert ".lpf(538)" in code and ".lpf(3284)" not in code
+    synth_rule, sounding_rule = _bass_rolloffs()
+    assert summary["bass_lpf_analysis"] == pytest.approx(synth_rule, rel=0.05)
+    assert f".lpf({summary['bass_lpf_analysis']})" in code
+    assert sounding_rule > 3 * synth_rule
 
 
 @regime
 def test_sample_layer_lpf_follows_the_sounding_energy(tmp_path):
     _, summary = _generate(tmp_path)
-    assert summary["bass_lpf_analysis"] == 3284
+    synth_rule, sounding_rule = _bass_rolloffs()
+    assert summary["bass_lpf_analysis"] == pytest.approx(sounding_rule, rel=0.05)
+
+
+def _bass_rolloffs() -> tuple[float, float]:
+    """Regime's bass stem: (median 85 % rolloff over all frames, the sounding-energy rolloff)."""
+    import generate_hybrid_strudel as H
+    stem = REPO / ".cache" / "stems" / PIECES["regime"]["stems"] / "bass.wav"
+    dur = sf.info(str(stem)).duration
+    return (H.stem_features(stem, dur, oscillator=True)["rolloff"], H.stem_features(stem, dur, oscillator=False)["rolloff"])
 
 
 # ---- attacks follow the stem ---------------------------------------------------------------------------------

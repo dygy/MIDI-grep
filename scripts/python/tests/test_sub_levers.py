@@ -298,14 +298,17 @@ def test_generator_endpoints_are_the_single_sine_layers(tmp_path):
 
 
 @needs_pack
-@pytest.mark.parametrize("f", ["0", "1"])
-def test_generator_endpoints_equal_the_binary_levers_output(tmp_path, f):
-    """The sine row written by the generator BEFORE the fraction (binary --sub-up 0 / 1, Regime CLT pack, synth) is stored
-    in fixtures/calibrate/sub_sine_row_f<f>.txt; f = 0 / 1 must reproduce it byte for byte."""
-    text, _ = _gen(tmp_path, "--sub-up", f)
-    row = [ln for ln in text.splitlines() if '.s("sine")' in ln and "lpf(" in ln]
-    want = (SCRIPTS / "tests" / "fixtures" / "calibrate" / f"sub_sine_row_f{f}.txt").read_text().splitlines()
-    assert row == want
+def test_generator_endpoints_are_one_layer_an_octave_apart(tmp_path):
+    """f = 0 / 1 are the old binary lever: the same sine row (same notes, same per-beat gains), f = 1 an octave up with the
+    low-pass x2. (This replaced a byte-for-byte fixture of the row, which pinned gains measured on one Demucs run of
+    the Regime stems and broke when the stems were re-extracted.)"""
+    rows = {}
+    for f in ("0", "1"):
+        text, _ = _gen(tmp_path, "--sub-up", f)
+        rows[f] = [ln for ln in text.splitlines() if '.s("sine")' in ln and "lpf(" in ln]
+        assert len(rows[f]) == 1
+    assert ".add(note(12))" not in rows["0"][0] and ".lpf(90)" in rows["0"][0]
+    assert rows["1"][0].replace(".add(note(12))", "").replace(".lpf(180)", ".lpf(90)") == rows["0"][0]
 
 
 def _comparison_dark(tmp_path: Path, orig_sub: float, rend_sub: float) -> Path:
