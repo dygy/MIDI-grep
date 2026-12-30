@@ -335,12 +335,12 @@ Full pipeline, SOLTEIRA sample-instrument: v006 0.8366 / 0.8400 -> v008 0.8410 /
 **Re-strike rise and fallback drum hits (2026-12-30):** the first re-strike rule asked for a fixed 6 dB band rise, which
 66-90 % of ALL written triggers pass (the track's own Otsu splits are 13-24 dB); the false strikes dropped the melodic
 stem's onset F1 on the four references and SOLTEIRA. With the split (single renders from each best's knobs,
-sample-instrument) melodic onset F1 SOLTEIRA 0.74 -> 0.80, Regime 0.60 -> 0.68, VAGABUNDO 0.62 -> 0.65, Dumb 0.74 -> 0.80,
+sample-instrument) melodic onset F1 SOLTEIRA 0.74 -> 0.80, Regime 0.59 -> 0.66, VAGABUNDO 0.62 -> 0.65, Dumb 0.74 -> 0.80,
 Taka 0.86 -> 0.89, at a lower melodic envelope corr (-0.01 .. -0.05); only partly back to the pre-re-strike values (no
 re-strikes at all: 0.67-0.90, envelope lower still; re-strikes without their attack: the same). Dropping `leadGrain` was
 measured too and does not move the onsets. `detect_drums_bands.py` v3: the loud-bar fallback reads the WHOLE stem's
 onsets - run on one bar it normalised to the bar's maximum and wrote 5-15 hits into held or quiet bars (SOLTEIRA drums
-solo onset F1 0.65 -> 0.71). Both together, full mix overall: -0.001 .. +0.004, synth -0.001 .. +0.001.
+solo onset F1 0.65 -> 0.71). Both together, full mix overall: -0.001 .. +0.005, synth -0.000 .. +0.002.
 
 **Per-note bass level (2026-12-30, `scripts/python/bass_dynamics.py`):** every written bass note played at the voice gain x
 a per-beat envelope while the stem's notes differ (SOLTEIRA: render/stem per note -3.8 .. +7.1 dB, 5th..95th percentile).
