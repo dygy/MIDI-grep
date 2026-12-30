@@ -15,6 +15,8 @@
  *  - an upstream that cannot be reached while an entry exists serves the entry (stale-if-error, logged): an outage is only
  *    waited out for a URL we have never fetched;
  *  - an upstream without validators (no ETag / Last-Modified) is refetched in full after the TTL.
+ *  - a `http://localhost` pack (the pipeline's own server) is refetched by every render process, TTL or not: a local rebuild
+ *    takes seconds, and a render within the TTL played the previous pack's samples (2026-12-30).
  * The TTL is MIDIGREP_RENDER_SAMPLE_CACHE_TTL_S (default 600 s: longer than any single render run's reuse window, shorter than
  * a pack rebuild + upload cycle that precedes a render; 0 = revalidate every URL once per process).
  * The body is stored under its sha256 and the meta file naming it is renamed into place last, so a reader never sees a torn
@@ -100,11 +102,13 @@ export class SampleCache {
   private async resolve(url: string): Promise<CacheResult> {
     const raw = this.o.fetchRaw ?? nodeFetch, act = this.o.onActivity ?? (() => {});
     const hit = this.read(url);
-    const fresh = (t: number) => this.now() - t < this.o.ttlS * 1000;
+    const local = /^https?:\/\/localhost[:/]/.test(url);
+    const fresh = (t: number) => !local && this.now() - t < this.o.ttlS * 1000;
     // served without a request: within the TTL, or already validated (or found unreachable) by this process
     if (hit && (fresh(hit.meta.fetchedAt) || this.checked.has(url))) { this.stats.cache++; return { status: hit.meta.status, contentType: hit.meta.contentType, body: hit.body, from: 'cache' }; }
     const cond: Record<string, string> = {};
-    if (hit?.meta.etag) cond['if-none-match'] = hit.meta.etag;
+    if (local) { /* no validators: the file is here, and a copy may carry an older mtime */ }
+    else if (hit?.meta.etag) cond['if-none-match'] = hit.meta.etag;
     else if (hit?.meta.lastModified) cond['if-modified-since'] = hit.meta.lastModified;
     let r: RawResponse;
     try { r = await raw(url, cond, this.o.stallMs, act); }

@@ -39,6 +39,19 @@ test('cache: a miss is fetched once and written through; a fresh entry makes no 
   const c2 = new SampleCache({ dir: c.o.dir, ttlS: 600, stallMs: () => 1000, fetchRaw: up.fetchRaw, now: () => 1_000_000 });
   assert.equal((await c2.get('http://h/x.wav')).from, 'cache'); assert.equal(up.calls.length, 1);
 });
+test('cache: a pack served by this machine is read again by the next render, however young the entry', async () => {
+  // 2026-12-30: a rebuilt pack under the same http://localhost URLs, rendered within the TTL, played the OLD samples
+  const up = fakeUpstream(), c = mk(up), url = 'http://localhost:5555/pack/kit/bd_v0.wav';
+  await c.get(url);
+  up.body = Buffer.from('v2 rebuilt pack');
+  const c1 = c.later(1);
+  const r = await c1.get(url);
+  assert.deepEqual(r.body, Buffer.from('v2 rebuilt pack'));
+  assert.equal(up.calls.at(-1).headers['if-none-match'], undefined, 'no validator: a copied file may carry an older mtime');
+  assert.equal((await c1.get(url)).from, 'cache', 'once per render process');
+  up.down = true;
+  assert.equal((await c1.later(1).get(url)).from, 'stale', 'a stopped server still serves the copy');
+});
 test('cache: after the TTL a conditional GET renews an unchanged entry (304) and replaces a changed one (200)', async () => {
   const up = fakeUpstream(), c = mk(up);
   await c.get('http://h/x.wav');
