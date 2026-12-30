@@ -10,6 +10,9 @@ loses samples, so its pitch/timing are off (see CLAUDE.md). Select with ``MIDIGR
 pinned npm ``@strudel/web``; the choice is logged in the render output). ``supports_master_bus`` says whether that engine
 defines ``setMasterCompressor`` / ``setMasterLimiter`` (the user's fork does; npm 1.3.0 and the live site do not).
 
+The offline renderer renders its chunks in parallel by default (``MIDIGREP_RENDER_PARALLEL=0`` = sequential,
+``MIDIGREP_RENDER_WORKERS=<n>`` = lane budget); both are read by the renderer itself, so every caller gets them.
+
 This module is the ONLY place that reads ``MIDIGREP_RENDERER`` (case and whitespace are normalised here). The
 shell drivers ask it through the CLI (``renderer.py name|script|busy-pattern|needs-device``; exit 2 and a message
 on stderr for a bad value) and the loop MCP server imports it.

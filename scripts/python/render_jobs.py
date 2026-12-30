@@ -16,6 +16,9 @@ second, over full offline renders of a real calibration strudel; see ``RENDER_RS
 environment variables ``MIDIGREP_RENDER_RSS_MB`` and ``MIDIGREP_RENDER_CORES`` replace them when a different engine
 build is heavier.
 
+A render's chunks run in parallel lanes (``scripts/node/src/render-slots.ts``); the lanes of ALL renders share one
+machine-wide budget, so concurrent renders do not multiply browsers (measured 2026-12-30: 8 lanes, 9.3 GB summed RSS).
+
 CLI::
 
     render_jobs.py jobs --independent N      # prints the number; the derivation goes to stderr

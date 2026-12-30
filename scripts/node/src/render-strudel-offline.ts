@@ -11,6 +11,9 @@
  *
  * Usage: node dist/render-strudel-offline.js input.strudel -o out.wav -d 150 [--sample-rate 44100] [--allow-failed-samples]
  *
+ * Chunks render in parallel "lanes" (a Chromium each, a fresh page per chunk) under a machine-wide lane budget
+ * (render-slots.ts; MIDIGREP_RENDER_WORKERS overrides it); MIDIGREP_RENDER_PARALLEL=0 = one lane and 20 s chunks.
+ *
  * Environment: MIDIGREP_RENDER_SAMPLE_CACHE=0 bypasses the on-disk sample cache (default on, dir MIDIGREP_RENDER_SAMPLE_CACHE_DIR or
  * <repo>/.cache/render-samples, freshness MIDIGREP_RENDER_SAMPLE_CACHE_TTL_S, see sample-cache.ts); MIDIGREP_RENDER_STALL_S overrides the
  * derived hang-watchdog limit; MIDIGREP_RENDER_TEST_HANG=chunk:N makes the first attempt of chunk N never return, chunk:N:freeze stops the whole browser process (watchdog test seams).
@@ -18,12 +21,14 @@
 import puppeteer from 'puppeteer';
 import * as fs from 'fs';
 import * as http from 'http';
+import * as os from 'os';
 import * as path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { deterministicInitScript, PAGE_DETERMINISM_JS } from './determinism.js';
 import { retried, chunkMargins, TAIL_CHECK_S, Ring, analyzeWav, checkRender, closeAllWithin, planChunks, expectedFrames, floatToWav16, overlapAdd, sampleFailures, triggerArgs, prerollPlan, alignPreFrames, quantumFrames, trimChunk, removeStaleOutput, commitOutput, isNetworkFailure, isOutageSampleFailure, isNetworkOutageFailure, netWaitBudgetS, nextNetWaitS, stallLimitS, watched, StallError, StepStats } from './offline-helpers.js';
 import { SampleCache } from './sample-cache.js';
+import { slotCount, parallelOn, defaultSlotDir, tryAcquire, acquire, Release } from './render-slots.js';
 
 const SHIM = `const S = window.strudel;
 export const { noteToMidi, freqToMidi, getSoundIndex, getAudioContext, registerSound, getParamADSR, getADSRValues, getPitchEnvelope, getVibratoOscillator } = S;`;
@@ -60,8 +65,10 @@ window.__getSlice = (i, n) => {
   return btoa(s);
 };
 // 1) init: engine + prebake + evaluate. Returns cps. The pattern stays in this page.
-window.__count = (cycles) => window.__pattern.queryArc(0, cycles, { _cps: window.__cps }).filter(h => h.hasOnset()).length;
-window.__density = (cycles) => { const n = Math.ceil(cycles - 1e-9), d = new Array(n).fill(0); for (const h of window.__pattern.queryArc(0, cycles, { _cps: window.__cps })) if (h.hasOnset()) { const c = Math.floor(h.whole.begin.valueOf() + 1e-9); if (c >= 0 && c < n) d[c]++; } return d; };
+// the whole-pattern query is shared by the onset count, the density and the ring estimate of this page
+window.__all = (cycles) => window.__allC === cycles ? window.__allH : (window.__allC = cycles, window.__allH = window.__pattern.queryArc(0, cycles, { _cps: window.__cps }));
+window.__count = (cycles) => window.__all(cycles).filter(h => h.hasOnset()).length;
+window.__density = (cycles) => { const n = Math.ceil(cycles - 1e-9), d = new Array(n).fill(0); for (const h of window.__all(cycles)) if (h.hasOnset()) { const c = Math.floor(h.whole.begin.valueOf() + 1e-9); if (c >= 0 && c < n) d[c]++; } return d; };
 // Ring estimate per onset hap, in SECONDS: [onset, end of the audible voice]. A sample with no clip/loop/release plays its
 // whole (speed-scaled) slice regardless of the hap length (superdough onTriggerSample: duration = sliceDuration), so a
 // one-shot that is 14 s long rings 14 s; a synth or a held/looped sample ends with the hap + its release. A sample with a cut
@@ -72,7 +79,7 @@ window.__density = (cycles) => { const n = Math.ceil(cycles - 1e-9), d = new Arr
 // which would truncate a long one-shot, so the caller must not ignore them.
 window.__rings = async (cycles) => {
   const S = strudel, cps = window.__cps, out = [], dur = {}, errors = [];
-  for (const h of window.__pattern.queryArc(0, cycles, { _cps: cps })) {
+  for (const h of window.__all(cycles)) {
     if (!h.hasOnset()) continue;
     window.__progress++;
     h.ensureObjectValue(); const v = h.value;
@@ -215,7 +222,10 @@ async function installSampleCache(page: any, cache: SampleCache, localOrigin: st
 async function main() {
   const args = process.argv.slice(2);
   let input = '', outputPath = 'offline.wav', duration = 30, sampleRate = 44100, allowFailures = false;
-  let chunkSeconds = 20, prerollSeconds = -1, maxChunkOnsets = 1200, tailSeconds = 4, maxPolyphony = 4096; // NOT the REPL's 128: offline, currentTime is 0 while every hap is scheduled, so the cap counts ALL voices and drops most of the music (measured rms 0.050 at 128 vs 0.099 at 4096 on 40 s of v004; BlackHole live = 0.100) // chunkSeconds 0 = single pass (reference)
+  const parallel = parallelOn(process.env);
+  // Shorter windows in parallel mode: ended voices stay connected until the context ends (determinism.ts), so a window's cost
+  // grows faster than its length; 10 s windows also spread evenly over the lanes.
+  let chunkSeconds = parallel ? 10 : 20, prerollSeconds = -1, maxChunkOnsets = 1200, tailSeconds = 4, maxPolyphony = 4096; // NOT the REPL's 128: offline, currentTime is 0 while every hap is scheduled, so the cap counts ALL voices and drops most of the music (measured rms 0.050 at 128 vs 0.099 at 4096 on 40 s of v004; BlackHole live = 0.100) // chunkSeconds 0 = single pass (reference)
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '-o') outputPath = args[++i];
     else if (args[i] === '-d') duration = parseFloat(args[++i]);
@@ -262,7 +272,7 @@ async function main() {
   const renderSeed = Number.parseInt(process.env.MIDIGREP_RENDER_SEED ?? '1', 10) >>> 0;
   console.log(`Determinism: ${deterministic ? `seeded (MIDIGREP_RENDER_SEED=${renderSeed}), ducking scheduled at trigger time, reverb IR awaited` : 'OFF (MIDIGREP_RENDER_DETERMINISTIC=0)'}`);
   const t0 = Date.now();
-  // EVERY browser this run launches (initial + crash relaunches) is tracked and closed at the end.
+  // EVERY browser this run launches (all lanes, initial + crash relaunches) is tracked and closed at the end.
   const launched: any[] = [];
   const MAX_LAUNCHES = 3;   // same budget as a crashed render step (MAX_ATTEMPTS below)
   const launch = async () => {
@@ -270,125 +280,162 @@ async function main() {
       MAX_LAUNCHES, (k, e) => console.log(`[CRASH] browser launch attempt ${k}/${MAX_LAUNCHES}: ${String(e?.message ?? e).slice(0, 160)}`));
     launched.push(b); return b;
   };
-  let browser = await launch();
   let exit = 0;
   // ---- liveness (hang watchdog, see stallLimitS in offline-helpers.ts) and the on-disk sample cache ------------------------
-  let lastProgress = Date.now();
-  const tick = () => { lastProgress = Date.now(); };
+  const ticks = new Set<() => void>(); // one per lane: bytes arriving in the shared cache are progress of whichever lane asked
   const stats: StepStats = { slowestStepS: 0, slowestRate: 0 };
   const stallOverride = Number.parseFloat(process.env.MIDIGREP_RENDER_STALL_S ?? '');
   const stallS = (audioS: number) => stallLimitS(stats, audioS, stallOverride);
   const cacheOn = (process.env.MIDIGREP_RENDER_SAMPLE_CACHE ?? '1') !== '0';
   const cacheDir = process.env.MIDIGREP_RENDER_SAMPLE_CACHE_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '.cache', 'render-samples');
   const ttlS = Number.parseFloat(process.env.MIDIGREP_RENDER_SAMPLE_CACHE_TTL_S ?? '600');
-  const sampleCache = cacheOn ? new SampleCache({ dir: cacheDir, ttlS: Number.isFinite(ttlS) && ttlS >= 0 ? ttlS : 600, stallMs: () => stallS(0) * 1000, onActivity: tick, log: m => console.log(m) }) : null;
+  const sampleCache = cacheOn ? new SampleCache({ dir: cacheDir, ttlS: Number.isFinite(ttlS) && ttlS >= 0 ? ttlS : 600, stallMs: () => stallS(0) * 1000, onActivity: () => ticks.forEach(t => t()), log: m => console.log(m) }) : null;
   console.log(cacheOn ? `Sample cache: ${cacheDir} (revalidated after ${ttlS} s; MIDIGREP_RENDER_SAMPLE_CACHE=0 bypasses)` : 'Sample cache: OFF (MIDIGREP_RENDER_SAMPLE_CACHE=0)');
   const cpuSessions = new WeakMap<any, any>();
   const browserCpuS = async (b: any): Promise<number> => {   // CPU seconds of every process of this browser; answered by the browser process, so a hung page does not block it
     let s = cpuSessions.get(b); if (!s) { s = await b.target().createCDPSession(); cpuSessions.set(b, s); }
     return ((await s.send('SystemInfo.getProcessInfo')).processInfo as any[]).reduce((a, p) => a + p.cpuTime, 0);
   };
-  // Browser CPU is credited only while no page reports its own progress yet (a page opening, loading scripts and samples).
-  // Once a page's window.__progress has left 0 (its __init finished), only that counter moving is progress: an idle or hung browser plus this probe
-  // measured 1.3-2.8 % of a core on this Mac, so the CPU rule ticked on random crossings and a hung chunk was found after
-  // 13 s..925 s instead of the derived limit.
-  const CPU_BUSY = 0.02; // a browser using more than 2 % of one core is doing something; an idle/hung one is below (idle measured ~0.3 %)
-  /** Run one page call under the watchdog; `audioS` = seconds of audio it renders (0 for a call with no audio). Stats feed later limits. */
-  /** `counted` = false for a step whose work the page cannot count (the bundle's own renderPatternAudio triggers its haps itself): CPU stays credited. */
-  const wd = async <T>(label: string, audioS: number, fn: () => Promise<T>, counted = true): Promise<T> => {
-    const t = Date.now(); tick();
-    let lastCpu = -1, lastAt = t, polling = false, probing = false, lastAnswer = t, paced = false, lastCount = -1;
-    // CPU use alone is not progress: a page spinning in a busy loop burns a core for ever (a render that hung this way was only
-    // noticed by protocolTimeout, 900 s). So the page's main thread must also ANSWER a trivial evaluate; the answer is not progress
-    // by itself (an idle page waiting for ever must still stall), it only stops CPU from being credited. The probe is never
-    // awaited by the watchdog: a probe that hangs (page or browser frozen) just stays pending, and the timer below fires on its own.
-    const poll = setInterval(() => {
-      if (!probing) {
-        probing = true;
-        Promise.resolve().then(async () => {
-          let count = 0;
-          for (const pg of await browser.pages()) { const c = await pg.evaluate(() => (window as any).__progress); if (typeof c === 'number') count += c; }
-          lastAnswer = Date.now();
-          // paced once a live page has started reporting (its counter left 0 when __init finished); before that - a page still
-          // loading its scripts and samples - the browser's CPU is the only sign of life it gives
-          paced = counted && count > 0;
-          if (paced && count !== lastCount && lastCount >= 0) tick();
-          lastCount = count;
-          probing = false;
-        }).catch(() => { probing = false; });
-      }
-      if (polling || paced) return; polling = true;
-      browserCpuS(browser).then(c => { const n = Date.now(); if (lastCpu >= 0 && (c - lastCpu) > CPU_BUSY * ((n - lastAt) / 1000)) tick(); lastCpu = c; lastAt = n; }).catch(() => { /* browser gone: the call fails by itself */ }).finally(() => { polling = false; });
-    }, 1000);
-    try {
-      const v = await watched(fn, { label, limitS: stallS(audioS), lastProgress: () => Math.min(lastProgress, lastAnswer), onStall: () => { console.log(`[STALL] ${label}: no progress, killing the browser`); browser.process()?.kill('SIGKILL'); } });
-      const wall = (Date.now() - t) / 1000;
-      stats.slowestStepS = Math.max(stats.slowestStepS, wall); if (audioS > 0) stats.slowestRate = Math.max(stats.slowestRate, wall / audioS);
-      return v;
-    } catch (e) {
-      if (e instanceof StallError) await Promise.race([new Promise(r => browser.once('disconnected', r)), new Promise(r => setTimeout(r, 3000))]);
-      throw e;
-    } finally { clearInterval(poll); }
-  };
   const testHang = /^chunk:(\d+)(:freeze|:spin)?$/.exec(process.env.MIDIGREP_RENDER_TEST_HANG ?? '');
   let hung = false;
-  // A render step that dies with the page/browser ("Target closed") is retried on a fresh page (and a fresh
-  // browser if it is gone). Every attempt is reported with WHAT it held; after MAX_ATTEMPTS it fails loudly.
-  const MAX_ATTEMPTS = 3;
-  const quickClose = (pg: any) => Promise.race([pg.close().catch(() => {}), new Promise(r => setTimeout(r, 5000))]); // a dead page's close() must not hang the run
-  // NETWORK outages (net::ERR_INTERNET_DISCONNECTED / TIMED_OUT / ... seen in the browser console, or in the error) are NOT
-  // crashes: they are waited out with exponential backoff (5 s, 10 s, ... cap 60 s) for a total of MIDIGREP_RENDER_NET_WAIT_S
-  // seconds (default 1800; 0 = fail at once), logged each time, then retried on a fresh page. They do not use up MAX_ATTEMPTS.
-  // Anything else keeps the fail-loudly path; the WAV is still only written after every check passed.
-  const netBudgetS = netWaitBudgetS(process.env.MIDIGREP_RENDER_NET_WAIT_S);
-  let netEvents = 0, netWaitedS = 0;
-  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-  const attempt = async <T>(label: string, held: string, fn: () => Promise<T>, sampleLogs?: (v: T) => string[]): Promise<T> => {
-    for (let k = 1, net = 0; ; ) {
-      const ev0 = netEvents;
-      try {
-        const v = await fn();
-        // a sample that failed to load while the network was down renders silently wrong: treat as network, retry
-        const bad = sampleLogs ? sampleFailures(sampleLogs(v)) : [];
-        const loadBad = bad.filter(isOutageSampleFailure); // only a failed load/fetch is attributable to the outage, not any logged failure
-        if (loadBad.length && netEvents > ev0) throw new Error(`sample load failed during network outage: ${loadBad[0]}`);
-        return v;
-      } catch (err: any) {
-        const isNet = isNetworkOutageFailure(String(err.message), netEvents - ev0); // the attempt's OWN failure decides, not stray network noise
-        if (isNet) {
-          const w = nextNetWaitS(net, netWaitedS, netBudgetS);
-          console.log(`[NETWORK] ${label} (${held}): ${err.message.slice(0, 160)}; browser ${browser.connected ? 'alive' : 'gone'}; ` +
-            (w > 0 ? `waiting ${w} s (outage retry ${++net}, ${netWaitedS.toFixed(0)}/${netBudgetS} s of MIDIGREP_RENDER_NET_WAIT_S used)` : `wait budget ${netBudgetS} s (MIDIGREP_RENDER_NET_WAIT_S) exhausted`));
-          if (w <= 0) throw new Error(`${label} failed: network outage lasted beyond ${netBudgetS} s (${held}): ${err.message}`);
-          await sleep(w * 1000); netWaitedS += w;
-          if (!browser.connected) browser = await launch();
-          continue;
+  let aborted = false; // a lane has failed for good: the others stop instead of relaunching their killed browsers
+  /** One lane: its own browser, watchdog, crash / outage retries. A stall kills this lane's browser only. */
+  const makeLane = () => {
+    let browser = null as unknown as Awaited<ReturnType<typeof puppeteer.launch>>;
+    let lastProgress = Date.now();
+    const tick = () => { lastProgress = Date.now(); };
+    ticks.add(tick);
+    // Browser CPU is credited only while no page reports its own progress yet (a page opening, loading scripts and samples).
+    // Once a page's window.__progress has left 0 (its __init finished), only that counter moving is progress: an idle or hung browser plus this probe
+    // measured 1.3-2.8 % of a core on this Mac, so the CPU rule ticked on random crossings and a hung chunk was found after
+    // 13 s..925 s instead of the derived limit.
+    const CPU_BUSY = 0.02; // a browser using more than 2 % of one core is doing something; an idle/hung one is below (idle measured ~0.3 %)
+    /** Run one page call under the watchdog; `audioS` = seconds of audio it renders (0 for a call with no audio). Stats feed later limits. */
+    /** `counted` = false for a step whose work the page cannot count (the bundle's own renderPatternAudio triggers its haps itself): CPU stays credited. */
+    const wd = async <T>(label: string, audioS: number, fn: () => Promise<T>, counted = true): Promise<T> => {
+      const t = Date.now(); tick();
+      let lastCpu = -1, lastAt = t, polling = false, probing = false, lastAnswer = t, paced = false, lastCount = -1;
+      // CPU use alone is not progress: a page spinning in a busy loop burns a core for ever (a render that hung this way was only
+      // noticed by protocolTimeout, 900 s). So the page's main thread must also ANSWER a trivial evaluate; the answer is not progress
+      // by itself (an idle page waiting for ever must still stall), it only stops CPU from being credited. The probe is never
+      // awaited by the watchdog: a probe that hangs (page or browser frozen) just stays pending, and the timer below fires on its own.
+      const poll = setInterval(() => {
+        if (!probing) {
+          probing = true;
+          Promise.resolve().then(async () => {
+            let count = 0;
+            for (const pg of await browser.pages()) { const c = await pg.evaluate(() => (window as any).__progress); if (typeof c === 'number') count += c; }
+            lastAnswer = Date.now();
+            // paced once a live page has started reporting (its counter left 0 when __init finished); before that - a page still
+            // loading its scripts and samples - the browser's CPU is the only sign of life it gives
+            paced = counted && count > 0;
+            if (paced && count !== lastCount && lastCount >= 0) tick();
+            lastCount = count;
+            probing = false;
+          }).catch(() => { probing = false; });
         }
-        console.log(`[CRASH] ${label} (${held}) attempt ${k}/${MAX_ATTEMPTS}: ${err.message}; browser ${browser.connected ? 'alive' : 'gone'}`);
-        if (k >= MAX_ATTEMPTS) throw new Error(`${label} failed ${MAX_ATTEMPTS}x (${held}): ${err.message}`);
-        k++;
-        if (!browser.connected) browser = await launch();
+        if (polling || paced) return; polling = true;
+        browserCpuS(browser).then(c => { const n = Date.now(); if (lastCpu >= 0 && (c - lastCpu) > CPU_BUSY * ((n - lastAt) / 1000)) tick(); lastCpu = c; lastAt = n; }).catch(() => { /* browser gone: the call fails by itself */ }).finally(() => { polling = false; });
+      }, 1000);
+      try {
+        const v = await watched(fn, { label, limitS: stallS(audioS), lastProgress: () => Math.min(lastProgress, lastAnswer), onStall: () => { console.log(`[STALL] ${label}: no progress, killing the browser`); browser.process()?.kill('SIGKILL'); } });
+        const wall = (Date.now() - t) / 1000;
+        stats.slowestStepS = Math.max(stats.slowestStepS, wall); if (audioS > 0) stats.slowestRate = Math.max(stats.slowestRate, wall / audioS);
+        return v;
+      } catch (e) {
+        if (e instanceof StallError) await Promise.race([new Promise(r => browser.once('disconnected', r)), new Promise(r => setTimeout(r, 3000))]);
+        throw e;
+      } finally { clearInterval(poll); }
+    };
+    // A render step that dies with the page/browser ("Target closed") is retried on a fresh page (and a fresh
+    // browser if it is gone). Every attempt is reported with WHAT it held; after MAX_ATTEMPTS it fails loudly.
+    const MAX_ATTEMPTS = 3;
+    const quickClose = async (pg: any) => pg && Promise.race([pg.close().catch(() => {}), new Promise(r => setTimeout(r, 5000))]); // a dead page's close() must not hang the run
+    // NETWORK outages (net::ERR_INTERNET_DISCONNECTED / TIMED_OUT / ... seen in the browser console, or in the error) are NOT
+    // crashes: they are waited out with exponential backoff (5 s, 10 s, ... cap 60 s) for a total of MIDIGREP_RENDER_NET_WAIT_S
+    // seconds (default 1800; 0 = fail at once), logged each time, then retried on a fresh page. They do not use up MAX_ATTEMPTS.
+    // Anything else keeps the fail-loudly path; the WAV is still only written after every check passed.
+    const netBudgetS = netWaitBudgetS(process.env.MIDIGREP_RENDER_NET_WAIT_S);
+    let netEvents = 0, netWaitedS = 0;
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+    const attempt = async <T>(label: string, held: string, fn: () => Promise<T>, sampleLogs?: (v: T) => string[]): Promise<T> => {
+      for (let k = 1, net = 0; ; ) {
+        const ev0 = netEvents;
+        try {
+          const v = await fn();
+          // a sample that failed to load while the network was down renders silently wrong: treat as network, retry
+          const bad = sampleLogs ? sampleFailures(sampleLogs(v)) : [];
+          const loadBad = bad.filter(isOutageSampleFailure); // only a failed load/fetch is attributable to the outage, not any logged failure
+          if (loadBad.length && netEvents > ev0) throw new Error(`sample load failed during network outage: ${loadBad[0]}`);
+          return v;
+        } catch (err: any) {
+          if (aborted) throw err;
+          const isNet = isNetworkOutageFailure(String(err.message), netEvents - ev0); // the attempt's OWN failure decides, not stray network noise
+          if (isNet) {
+            const w = nextNetWaitS(net, netWaitedS, netBudgetS);
+            console.log(`[NETWORK] ${label} (${held}): ${err.message.slice(0, 160)}; browser ${browser.connected ? 'alive' : 'gone'}; ` +
+              (w > 0 ? `waiting ${w} s (outage retry ${++net}, ${netWaitedS.toFixed(0)}/${netBudgetS} s of MIDIGREP_RENDER_NET_WAIT_S used)` : `wait budget ${netBudgetS} s (MIDIGREP_RENDER_NET_WAIT_S) exhausted`));
+            if (w <= 0) throw new Error(`${label} failed: network outage lasted beyond ${netBudgetS} s (${held}): ${err.message}`);
+            await sleep(w * 1000); netWaitedS += w;
+            if (!browser.connected) browser = await launch();
+            continue;
+          }
+          console.log(`[CRASH] ${label} (${held}) attempt ${k}/${MAX_ATTEMPTS}: ${err.message}; browser ${browser.connected ? 'alive' : 'gone'}`);
+          if (k >= MAX_ATTEMPTS) throw new Error(`${label} failed ${MAX_ATTEMPTS}x (${held}): ${err.message}`);
+          k++;
+          if (!browser.connected) browser = await launch();
+        }
       }
-    }
+    };
+    const openPage = async () => {
+      const page = await browser.newPage();
+      if (deterministic) await page.evaluateOnNewDocument(deterministicInitScript(renderSeed)); // before ANY page script, in every page
+      page.on('error', e => console.log(`[PAGE CRASH] ${e.message}`));
+      page.on('pageerror', e => console.log(`[PAGE ERROR] ${e.message}`));
+      page.on('console', m => { tick(); const t = m.text(); if (isNetworkFailure(t)) netEvents++; if (process.env.OFFLINE_VERBOSE || /error|fail/i.test(t)) console.log(`[BROWSER] ${t.slice(0, 200)}`); });
+      if (sampleCache) await installSampleCache(page, sampleCache, `http://localhost:${port}/`, tick);
+      await page.goto(`http://localhost:${port}/`, { waitUntil: 'load' });
+      return page;
+    };
+    const fetchBytes = async (page: any, n: number): Promise<Buffer> => {
+      const parts: Buffer[] = [];
+      for (let o = 0; o < n; o += 3 * 1024 * 1024) parts.push(Buffer.from(await page.evaluate((i: number, k: number) => (window as any).__getSlice(i, k), o, 3 * 1024 * 1024), 'base64'));
+      return Buffer.concat(parts);
+    };
+    return {
+      wd, attempt, openPage, quickClose, fetchBytes,
+      ready: async () => { if (!browser?.connected) browser = await launch(); },
+      kill: () => browser?.process()?.kill('SIGKILL'),
+      close: async () => { if (browser) await closeAllWithin([{ close: () => browser.close(), kill: () => browser.process()?.kill('SIGKILL') }], 5000); },
+      suspend: () => browser?.process()?.pid,
+    };
   };
-  const openPage = async () => {
-    const page = await browser.newPage();
-    if (deterministic) await page.evaluateOnNewDocument(deterministicInitScript(renderSeed)); // before ANY page script, in every page
-    page.on('error', e => console.log(`[PAGE CRASH] ${e.message}`));
-    page.on('pageerror', e => console.log(`[PAGE ERROR] ${e.message}`));
-    page.on('console', m => { tick(); const t = m.text(); if (isNetworkFailure(t)) netEvents++; if (process.env.OFFLINE_VERBOSE || /error|fail/i.test(t)) console.log(`[BROWSER] ${t.slice(0, 200)}`); });
-    if (sampleCache) await installSampleCache(page, sampleCache, `http://localhost:${port}/`, tick);
-    await page.goto(`http://localhost:${port}/`, { waitUntil: 'load' });
-    return page;
-  };
-  const fetchBytes = async (page: any, n: number): Promise<Buffer> => {
-    const parts: Buffer[] = [];
-    for (let o = 0; o < n; o += 3 * 1024 * 1024) parts.push(Buffer.from(await page.evaluate((i: number, k: number) => (window as any).__getSlice(i, k), o, 3 * 1024 * 1024), 'base64'));
-    return Buffer.concat(parts);
-  };
+  let planSlot: Release | null = null;
+  let stopWarming = async () => {};
   try {
     // the first page is opened inside an attempt: its navigation can time out like any later one (a stalled
     // remote script/sample map holds 'load'), and that must be waited out, not fail the render outright
+    const slots = parallel ? slotCount(process.env, os.cpus().length, os.totalmem()) : 1;
+    const slotDir = process.env.MIDIGREP_RENDER_SLOT_DIR || defaultSlotDir();
+    const main0 = makeLane();
+    const { wd, attempt, openPage, quickClose, fetchBytes } = main0;
+    if (parallel) planSlot = await acquire(slotDir, slots);
+    await main0.ready();
+    // The other lanes start their browser and a ready page while this one plans (count, density, ring estimate). A lane
+    // that finds no free slot, or whose warm-up fails, starts when it takes its first window.
+    const warm = async (lane: ReturnType<typeof makeLane>) => {
+      const slot = tryAcquire(slotDir, slots);
+      if (!slot) return { lane, slot: null as Release | null, page: null as any };
+      let page: any = null;
+      try {
+        await lane.ready();
+        await lane.wd('warm-up', 0, async () => { page = await lane.openPage(); await page.evaluate((c: string, site: string) => (window as any).__init(c, site), code, SITE); });
+      } catch (err: any) { if (!aborted) console.log(`[WARM] lane warm-up failed (${String(err.message).slice(0, 120)}); it starts on its first window`); await lane.quickClose(page); page = null; }
+      return { lane, slot, page };
+    };
+    const extra = parallel && chunkSeconds > 0 ? Math.min(slots, Math.ceil(duration / chunkSeconds)) - 1 : 0;
+    const warming = Array.from({ length: Math.max(0, extra) }, () => warm(makeLane()));
+    stopWarming = async () => { for (const w of await Promise.all(warming)) w.slot?.(); };
     let page = await attempt('open', 'first page', () => wd('open', 0, openPage));
     let initTry = 0;
     const init: any = await attempt('init', 'first page', async () => { if (initTry++ > 0) { await quickClose(page); page = await openPage(); } return wd('init', 0, () => page.evaluate((c, site) => (window as any).__init(c, site), code, SITE)); });
@@ -433,40 +480,66 @@ async function main() {
       if (est.errors.length) console.log(`[RING] estimate failed (allowed by --allow-failed-samples), these voices are cut at the hap length: ${est.errors.slice(0, 3).join(' | ')}`);
       const rings: Ring[] = est.rings.map(([begin, end]) => ({ begin, end }));
       const wins = planChunks(density, cycles, Math.max(1, Math.round(chunkSeconds * cps)), maxChunkOnsets);
-      console.log(`Rendering ${duration} s offline at ${sampleRate} Hz (chunked: ${wins.length} windows, <= ${Math.max(1, Math.round(chunkSeconds * cps))} cycles and <= ${maxChunkOnsets} onsets each, ${tailSeconds} s effect-tail margin past each voice's end (longest ring ${Math.max(0, ...rings.map(r => r.end - r.begin)).toFixed(2)} s), ${prerollSeconds} s minimum pre-roll, fresh page each) ...`);
+      console.log(`Rendering ${duration} s offline at ${sampleRate} Hz (chunked: ${wins.length} windows, <= ${Math.max(1, Math.round(chunkSeconds * cps))} cycles and <= ${maxChunkOnsets} onsets each, ${tailSeconds} s effect-tail margin past each voice's end (longest ring ${Math.max(0, ...rings.map(r => r.end - r.begin)).toFixed(2)} s), ${prerollSeconds} s minimum pre-roll, fresh page each, ${parallel ? `up to ${Math.min(slots, wins.length)} lanes of ${slots} machine-wide` : 'sequential: MIDIGREP_RENDER_PARALLEL=0'}) ...`);
       const L = new Float32Array(total), R = new Float32Array(total);
-      for (let ci = 0; ci < wins.length; ci++) {
-        const [b, e] = wins[ci];
-        const startFrame = Math.floor((b / cps) * sampleRate);
-        const m = chunkMargins(rings, b / cps, e / cps, tailSeconds, prerollSeconds);
-        const plan = prerollPlan(b, startFrame, cps, sampleRate, m.prerollSeconds);
-        const { preCycle } = plan;
-        // lead-in: superdough's duck() schedules its gain ramp with stop(t - 0.01), which throws for a ducking hap at context
-        // time < 0.01 s (a pre-roll hap at the window start, or a kick at t = 0). The context starts a few ms earlier so no hap does.
-        const preFrames = alignPreFrames(startFrame, plan.preFrames) + quantumFrames(DUCK_GUARD_S, sampleRate); // both on the 128-frame render grid (alignPreFrames)
-        const nextStart = ci + 1 < wins.length ? Math.floor((wins[ci + 1][0] / cps) * sampleRate) : total;
-        const keep = nextStart - startFrame; // this chunk owns [startFrame, nextStart); later chunks re-trigger its ringing voices as pre-roll
-        // the context ends fx seconds after the window: voices still sounding there are re-triggered by the next chunk, which renders their end
-        const len = preFrames + Math.max(1, Math.round(((e - b) / cps) * sampleRate + m.tailSeconds * sampleRate));
-        const held = `${density.slice(b, Math.ceil(e)).reduce((x, y) => x + y, 0)} haps over cycles [${b.toFixed(2)}, ${e.toFixed(2)}), ctx ${len} frames (${m.tailSeconds} s past the window)`;
-        let heapMb = 0;
-        const { r, raw } = await attempt(`chunk ${ci + 1}/${wins.length}`, held, () => wd(`chunk ${ci + 1}/${wins.length}`, (e - b) / cps, async () => {
-          await quickClose(page); page = await openPage();
-          await page.evaluate((c, site) => (window as any).__init(c, site), code, SITE);
-          if (testHang && Number(testHang[1]) === ci + 1 && !hung) { hung = true; if (testHang[2] === ':spin') await page.evaluate(() => { for (;;) { /* busy */ } }); else if (testHang[2]) process.kill(browser.process()!.pid!, 'SIGSTOP'); else await new Promise(() => {}); } // test seams: an evaluate that never returns; ':freeze' = the whole browser process stopped (SIGSTOP), so the page AND every CDP call, the CPU probe included, hang
-          const rr: any = await page.evaluate((b0, e0, sr, sf, ln, po, pf, pc, nc, rg, uo) => (window as any).__chunk(b0, e0, sr, sf, ln, po, pf, pc, nc, rg, uo), b, e, sampleRate, startFrame, len, maxPolyphony, preFrames, preCycle, Math.max(0, b - prerollSeconds * cps), m.ringingOnsets, [...new Set(est.used.filter(([c]) => c < b).map(([, o]) => o))]);
-          const bytes = await fetchBytes(page, rr.bytes);
-          try { heapMb = (await page.metrics()).JSHeapUsedSize! / 1048576; } catch { /* page gone */ }
-          return { r: rr, raw: bytes };
-        }), v => [...(v.r.logs || []), ...(v.r.errs || [])]);
-        const f = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
-        // tail-truncation check: peak over the last 0.25 s of this chunk's tail margin (skip the last chunk: file ends there); measured on the context before trimming
-        // (skipped for a chunk where a voice of the context still legitimately sounds in that window: its end is checked by the chunk that holds it)
-        if (ci < wins.length - 1 && m.tailCheck) for (let i = Math.max(0, len - Math.round(TAIL_CHECK_S * sampleRate)); i < len; i++) { const pk = Math.max(Math.abs(f[i]), Math.abs(f[len + i])); if (pk > tailEndPeak) { tailEndPeak = pk; tailEndChunk = ci + 1; } }
-        overlapAdd(L, R, trimChunk(f, len, preFrames, keep), startFrame);
-        onsets += r.onsets; logs.push(...r.logs); errs.push(...r.errs); chunks++;
-        console.log(`  chunk ${ci + 1}/${wins.length} cycles [${b.toFixed(2)}, ${e.toFixed(2)}) ${r.onsets} onsets, ctx ${len} frames, js heap ${heapMb.toFixed(0)} MB (${((Date.now() - t0) / 1000).toFixed(1)} s elapsed)`);
-      }
+      // Lanes take the windows in order. Each window owns a disjoint frame range, so the order of completion does not matter.
+      const chunkLogs: string[][] = [], chunkErrs: string[][] = [];
+      let next = 0, failure: any = null;
+      const done = () => failure !== null || next >= wins.length;
+      // the planning page is spent (ring estimate decoded into it); its lane becomes lane 0
+      await quickClose(page);
+      const runLane = async (lane: ReturnType<typeof makeLane>, slot: Release | null, ready: any = null) => {
+        try {
+          while (!done()) {
+            if (parallel && !slot) slot = await acquire(slotDir, slots, done);
+            if (done()) break;
+            const ci = next++;
+            await lane.ready();
+            let page: any = ready, warm = ready !== null; // a warm-up page serves the first window, a retry gets a fresh one
+            ready = null;
+            const [b, e] = wins[ci];
+            const startFrame = Math.floor((b / cps) * sampleRate);
+            const m = chunkMargins(rings, b / cps, e / cps, tailSeconds, prerollSeconds);
+            const plan = prerollPlan(b, startFrame, cps, sampleRate, m.prerollSeconds);
+            const { preCycle } = plan;
+            // lead-in: superdough's duck() schedules its gain ramp with stop(t - 0.01), which throws for a ducking hap at context
+            // time < 0.01 s (a pre-roll hap at the window start, or a kick at t = 0). The context starts a few ms earlier so no hap does.
+            const preFrames = alignPreFrames(startFrame, plan.preFrames) + quantumFrames(DUCK_GUARD_S, sampleRate); // both on the 128-frame render grid (alignPreFrames)
+            const nextStart = ci + 1 < wins.length ? Math.floor((wins[ci + 1][0] / cps) * sampleRate) : total;
+            const keep = nextStart - startFrame; // this chunk owns [startFrame, nextStart); later chunks re-trigger its ringing voices as pre-roll
+            // the context ends fx seconds after the window: voices still sounding there are re-triggered by the next chunk, which renders their end
+            const len = preFrames + Math.max(1, Math.round(((e - b) / cps) * sampleRate + m.tailSeconds * sampleRate));
+            const held = `${density.slice(b, Math.ceil(e)).reduce((x, y) => x + y, 0)} haps over cycles [${b.toFixed(2)}, ${e.toFixed(2)}), ctx ${len} frames (${m.tailSeconds} s past the window)`;
+            let heapMb = 0;
+            const { r, raw } = await lane.attempt(`chunk ${ci + 1}/${wins.length}`, held, () => lane.wd(`chunk ${ci + 1}/${wins.length}`, (e - b) / cps, async () => {
+              if (!warm) { await lane.quickClose(page); page = await lane.openPage(); await page.evaluate((c: string, site: string) => (window as any).__init(c, site), code, SITE); }
+              warm = false;
+              if (testHang && Number(testHang[1]) === ci + 1 && !hung) { hung = true; if (testHang[2] === ':spin') await page.evaluate(() => { for (;;) { /* busy */ } }); else if (testHang[2]) process.kill(lane.suspend()!, 'SIGSTOP'); else await new Promise(() => {}); } // test seams: an evaluate that never returns; ':freeze' = the whole browser process stopped (SIGSTOP), so the page AND every CDP call, the CPU probe included, hang
+              const rr: any = await page.evaluate((...a: unknown[]) => (window as any).__chunk(...a), b, e, sampleRate, startFrame, len, maxPolyphony, preFrames, preCycle, Math.max(0, b - prerollSeconds * cps), m.ringingOnsets, [...new Set(est.used.filter(([c]) => c < b).map(([, o]) => o))]);
+              const bytes = await lane.fetchBytes(page, rr.bytes);
+              try { heapMb = (await page.metrics()).JSHeapUsedSize! / 1048576; } catch { /* page gone */ }
+              return { r: rr, raw: bytes };
+            }), v => [...(v.r.logs || []), ...(v.r.errs || [])]);
+            const f = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+            // tail-truncation check: peak over the last 0.25 s of this chunk's tail margin (skip the last chunk: file ends there); measured on the context before trimming
+            // (skipped for a chunk where a voice of the context still legitimately sounds in that window: its end is checked by the chunk that holds it)
+            if (ci < wins.length - 1 && m.tailCheck) for (let i = Math.max(0, len - Math.round(TAIL_CHECK_S * sampleRate)); i < len; i++) { const pk = Math.max(Math.abs(f[i]), Math.abs(f[len + i])); if (pk > tailEndPeak) { tailEndPeak = pk; tailEndChunk = ci + 1; } }
+            overlapAdd(L, R, trimChunk(f, len, preFrames, keep), startFrame);
+            onsets += r.onsets; chunkLogs[ci] = r.logs; chunkErrs[ci] = r.errs; chunks++;
+            console.log(`  chunk ${ci + 1}/${wins.length} cycles [${b.toFixed(2)}, ${e.toFixed(2)}) ${r.onsets} onsets, ctx ${len} frames, js heap ${heapMb.toFixed(0)} MB (${((Date.now() - t0) / 1000).toFixed(1)} s elapsed)`);
+            await lane.quickClose(page);
+          }
+        } catch (err) {
+          failure ??= err; aborted = true;
+          for (const l of all) l.kill();
+        } finally { await lane.close(); slot?.(); } // the slot is held as long as this lane has a browser
+      };
+      const others = await Promise.all(warming);
+      const all = [main0, ...others.map(o => o.lane)];
+      const held = planSlot; planSlot = null;
+      await Promise.all([runLane(main0, held), ...others.map(o => runLane(o.lane, o.slot, o.page))]);
+      if (failure !== null) throw failure;
+      logs.push(...chunkLogs.flat()); errs.push(...chunkErrs.flat());
       wav = floatToWav16(L, R, sampleRate);
     }
     const info = analyzeWav(new Uint8Array(wav));
@@ -489,6 +562,8 @@ async function main() {
   } catch (e: any) {
     console.error(`ERROR: ${e.message}`); exit = 1;
   } finally {
+    planSlot?.();
+    await stopWarming();
     // close all browsers (grace 5 s each, then SIGKILL the Chromium process: it is only ever OUR headless
     // Chromium, never an ffmpeg capture), stop the server, then exit explicitly so no handle can keep node alive.
     const killed = await closeAllWithin(launched.map(b => ({ close: () => b.close(), kill: () => b.process()?.kill('SIGKILL') })), 5000);
