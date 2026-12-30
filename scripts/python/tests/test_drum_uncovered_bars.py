@@ -75,6 +75,17 @@ def test_a_loud_bar_with_no_band_hit_gets_its_full_band_onsets(tmp_path):
     # the silent bar 5 gets nothing: below the generator's gate
 
 
+def test_a_held_bar_with_no_attacks_gets_no_hits(tmp_path):
+    """Loud enough for the gate, but nothing is struck in it (SOLTEIRA bar 24: a quiet tail). A detector run on the
+    bar alone normalises to the bar's own maximum and finds "attacks" in any texture."""
+    import librosa
+    y, _ = librosa.load(str(_stem(tmp_path)), sr=DB.SR, mono=True)
+    a, b = int(2 * BAR * DB.SR), int(3 * BAR * DB.SR)
+    y[a:b] = 0.05 * np.random.default_rng(1).standard_normal(b - a)    # a steady bed: no transient inside it
+    extra = DB._uncovered_bar_hits(y, BPM, _band_hits(), BANDS)
+    assert len(extra) <= 1          # at most the edge where the bed starts
+
+
 def test_without_a_tempo_there_is_no_bar_grid_and_no_fallback(tmp_path):
     r = DB.detect(_stem(tmp_path), None)
     assert r["counts"]["uncovered_bar_hits"] == 0

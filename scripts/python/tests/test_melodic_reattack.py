@@ -44,6 +44,17 @@ def test_a_restruck_pitch_is_an_attack_only_where_the_transcriber_starts_it_too(
     assert MS.pitch_reattacks(_events(16), ev, STEP, struck) == {4}      # 8: no transcribed start; 6: no dip
 
 
+def test_the_rise_a_restrike_needs_is_the_tracks_own_split_not_a_fixed_level():
+    """A held tone under louder material ripples by more than 6 dB all the time (6 dB passed 66-90 % of all written
+    triggers); only the rises that stand apart from the track's own ripple are strikes."""
+    levels = _pulses(16, {4, 8})
+    for s in (2, 6, 10, 12, 14):                       # an 8 dB ripple: not a strike
+        for k in range(s * 8 - 3, s * 8):
+            levels[k] = -14.0
+    struck = {(s, D6 % 12) for s in range(16)}
+    assert MS.pitch_reattacks(_events(16), _evidence(levels), STEP, struck) == {4, 8}
+
+
 def test_no_transcription_or_no_band_evidence_means_no_reattack():
     ev = _evidence(_pulses(16, {4}))
     assert MS.pitch_reattacks(_events(16), ev, STEP, None) == set()
