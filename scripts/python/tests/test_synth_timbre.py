@@ -127,3 +127,18 @@ def test_measured_timbre_keeps_the_low_pass(tmp_path):
     """fx_automation's per-bar cutoff lives in the same chain as the preset name: swapping the sound must not drop it."""
     code, _ = _generate(tmp_path, "--fx-automation", "auto")
     assert re.search(r"leadTone\(.*cat\(\.\.\.lead\).*\.lpf\(", code) and '.s("gm_' not in code
+
+
+def test_a_harmonic_the_carrier_already_plays_needs_no_sine_whatever_the_rounding(monkeypatch):
+    """On one CPU the saw's own 2nd harmonic left 0.0 for one sign, on CI -1e-17: the other sign added a sine at 0.55."""
+    saw = [1.0 / k for k in range(1, ST.MAX_PARTIALS + 1)]
+    real = ST._series
+
+    def nudged(name):
+        s = real(name).copy()
+        s[1] *= 1 - 1e-15          # the carrier's 2nd harmonic one rounding step quieter
+        return s
+
+    monkeypatch.setattr(ST, "_series", nudged)
+    layers = ST.voices(saw)
+    assert layers[0][0] == "sawtooth" and len(layers) == 1
