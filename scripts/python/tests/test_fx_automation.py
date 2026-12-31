@@ -111,13 +111,13 @@ def _track(tmp_path: Path, cutoffs) -> Path:
     return stems
 
 
-def _generate(stems: Path, fx: str) -> str:
-    out = stems / f"{fx}.strudel"
+def _generate(stems: Path, fx: str, *extra: str) -> str:
+    out = stems / f"{fx}{len(extra)}.strudel"
     proc = subprocess.run([sys.executable, str(SCRIPTS / "generate_dynamic_strudel.py"), "--mode", "synth",
                            "--stems-dir", str(stems), "--pack-dir", str(stems), "--base-url", "http://localhost:5555/x",
                            "--bass-midi", str(stems / "bass.mid"), "--lead-midi", str(stems / "melodic.mid"),
                            "--bpm", "120", "--key", "C major", "--genre", "brazilian_funk", "--num-bars", "12",
-                           "--fx-automation", fx, "--out", str(out)], capture_output=True, text=True, timeout=600)
+                           "--fx-automation", fx, *extra, "--out", str(out)], capture_output=True, text=True, timeout=600)
     assert proc.returncode == 0, proc.stderr[-2000:]
     return out.read_text()
 
@@ -134,3 +134,11 @@ def test_generator_writes_the_opening_as_a_per_bar_pattern_on_the_lead(tmp_path)
     values = auto.split('.lpf("<')[1].split('>")')[0].split()
     assert len(values) == 12 and int(values[10]) > int(values[2])
     assert (stems / ".pipeline" / "fx_state.json").exists()
+
+
+def test_the_filter_closes_only_when_asked(tmp_path):
+    stems = _track(tmp_path, [14000] * 7 + [1500] * 5)
+    assert _generate(stems, "auto") == _generate(stems, "off")
+    closed = _generate(stems, "auto", "--fx-close", "auto")
+    values = [int(v) for v in closed.split('.lpf("<')[1].split('>")')[0].split()]
+    assert min(values) < max(values) == values[0]

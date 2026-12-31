@@ -402,9 +402,10 @@ free semitone template search (Dumb 0.803, Enter -0.008). Open: one one-shot per
 changes by section; Enter/Tatuagem/VEM CÁ brightness (quiet frames: digital silence where the stem has hiss; Tatuagem's
 drum highs).
 
-**Effect dynamics (2026-12-31, `fx_automation.lpf_bars(close=True)`, `voice_dynamics.py`):** the lead/chord `.lpf` now
-also closes: a run of >= 4 bars darker than both the typical bar and the calibrated filter (beyond the noise) plays at the
-stem's own bandwidth. After BEST, `auto-calibrate.sh` renders the drums and the lead/chords alone and writes a per-bar level
+**Effect dynamics (2026-12-31, `fx_automation.lpf_bars(close=True)`, `voice_dynamics.py`):** the lead/chord `.lpf` can
+also close (`--fx-close auto`, OFF by default: brightness_similarity fell by up to 0.13 and Enter synth overall by 0.007): a
+run of >= 4 bars darker than both the typical bar and the calibrated filter (beyond the noise) plays at the stem's own
+bandwidth. After BEST, `auto-calibrate.sh` renders the drums and the lead/chords alone and writes a per-bar level
 (env-correction `drums` / `lead`) on bars that differ from their stem beyond the noise; kept only if neither score drops more
 than `calibration_noise` (`AC_VDYN=off` skips). Single renders at the best knobs, 9 tracks x 2 modes, all levers vs none:
 references overall -0.0033..+0.0055, section -0.0024..+0.0016; the cost of closing is `brightness_similarity` (down to -0.126
