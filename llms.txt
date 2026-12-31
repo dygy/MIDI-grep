@@ -125,6 +125,8 @@ Go's job: stem separation, BPM/key/genre detection, caching, orchestration.
   Each bass note's `.velocity()` is measured on that solo render against the bass stem (`bass_dynamics.py`).
   Lead/chord `.lpf` opens per bar where the melodic stem is brighter beyond noise, never below the calibrated value
   (`fx_automation.py`, generator `--fx-automation auto|off`); reverb/delay are measured only.
+- **`scripts/python/optimize_knobs.py`** — opt-in (`--optimize N` on auto-calibrate.sh / editable-pipeline.sh, off by
+  default): GP + trust-region search over the calibrator's knobs from the loop's BEST; replaces it only beyond noise.
 
 ## Sample-pack → R2 (highest similarity)
 

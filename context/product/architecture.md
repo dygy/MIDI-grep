@@ -349,6 +349,9 @@ quiet harmony notes the stem's chroma confirms (`stem_sounds_note`) and the per-
 (`note_dynamics.py`, a parallel `.velocity()`) are generator-side
 and render through the same sample instruments.
 
+**Knob optimizer (opt-in, `--optimize N`).** After the loop, `optimize_knobs.py` spends N more renders on a GP +
+trust-region search over the calibrator's knobs and replaces the loop's BEST only beyond calibration noise.
+
 **Solo measurements in calibration.** `auto-calibrate.sh` renders the BASS channel (`bass_solo.py`, `--bass-solo`,
 `AC_BSOLO=off`) and, sample-instrument only, LEAD+CHORDS (`melodic_solo.py`, `--melodic-solo`, `AC_MSOLO=off`) alone each
 iteration; `calibrate_dynamic.py` sets bass-mult, cal-lead and lead-lpf from those absolute levels/centroids, falling back to

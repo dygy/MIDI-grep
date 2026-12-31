@@ -431,6 +431,20 @@ no bar goes below the calibrated static value; `--lead-lpf` scales the curve; no
 in bars 8-12) was rejected: same knobs, all four references in both modes lost overall (up to -0.004) and brightness (up
 to -0.08). Reverb, delay, pump and drive are NOT automated (SOLTEIRA's melodic stem has 5 free tails).
 
+**Knob optimizer (2026-12-31, `scripts/python/optimize_knobs.py`; `auto-calibrate.sh --optimize N`,
+`editable-pipeline.sh --optimize N`, OFF by default):** after the loop (and the shape / lead-fit trials), N more renders
+search the knobs the calibrator moves (6 in sample-instrument, 11 in synth; `master_gain` held, the loudness stage runs
+after and owns it) with a GP + trust region, bounded by the calibrator's own limits. A candidate replaces BEST only when
+margin or overall beats it by more than `calibration_noise`, never PASS -> FAIL, and the mean of overall and
+section-aware does not drop beyond noise; rows go to `<workdir>/optimize.tsv` and ClickHouse like steps. Measured with
+30 renders from each track's best (before the loudness stage; overall / section-aware): Dumb Blond Bitches
+sample-instrument 0.8704/0.8790 -> 0.8754/0.8822 and synth 0.8169/0.8036 -> 0.8262/0.8069, Regime CLT sample-instrument
+0.9208/0.9141 -> 0.9260/0.9136; SOLTEIRA (both modes), Sem Aliança (both) and Regime synth found nothing beyond noise (their gains in
+the search value were <= +0.003). The gain is nearly complete by 20-25 renders; 30 renders took 17-35 min beside another
+pipeline run. Not yet run end to end inside editable-pipeline.sh (loudness stage after it). Picked by measurement on SOLTEIRA (40 renders): GP +0.0031, CMA-ES +0.0024, one-knob pattern search +0.0009.
+**Reproducing a pipeline piece outside its track dir needs `.pipeline/*.json` too** (`bass_f0.json`; without it the
+generator only WARNs and writes the legacy typed bass) - check the piece against `best.strudel` before comparing scores.
+
 **RAM guard (2026-11-08, `scripts/python/mem_guard.py`):** mistral-small (~14 GB) was loaded with ~6 GB available - 16.8
 of 17 GB swap, the swap files ate the disk. Both Ollama calls (stage 1b `genre_text.py`, stage 11 visuals) wait up to
 `MIDIGREP_MEM_WAIT_S` (600 s) for the model's own size (Ollama `/api/tags`) to be available, else skip with the reason
