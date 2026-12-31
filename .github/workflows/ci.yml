@@ -60,7 +60,7 @@ jobs:
 
   python:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35   # the suite takes 18-20 min on the runner (2026-12-31: killed at 19:44 with every test passed)
     defaults:
       run:
         working-directory: scripts/python

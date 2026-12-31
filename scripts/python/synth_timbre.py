@@ -168,8 +168,11 @@ def voices(partials: list[float]) -> list[tuple[str, int, float]]:
     have = level if out else 0.0
     for i in range(SINES):
         # the sine adds to the carrier's harmonic i+1; either sign of the sum sounds the same: take the one a
-        # smallest non-negative level reaches
-        need = min((v for v in (amps[i] - have * series[i], -amps[i] - have * series[i]) if v >= 0), default=0.0)
+        # smallest non-negative level reaches. "Non-negative" up to rounding: where the carrier already plays the harmonic
+        # one sign comes out at 0 +- 1 ulp, and on another CPU's -1e-17 the other sign (a whole extra sine) was taken
+        tol = 1e-9 * max(float(amps.max()), 1e-12)
+        need = max(0.0, min((v for v in (amps[i] - have * series[i], -amps[i] - have * series[i]) if v >= -tol),
+                            default=0.0))
         if need >= amps.max() * 10 ** (LAYER_FLOOR_DB / 20):
             out.append(("sine", i + 1, round(float(need), 3)))
     return out
