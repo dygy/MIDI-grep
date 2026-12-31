@@ -33,7 +33,7 @@
 #
 # Usage:
 #   scripts/editable-pipeline.sh --url <youtube> [--title "<cache folder title>"] [--prefix <slug>]
-#       [--genre <g>] [--mode sample-instrument|synth|both] [--iters N] [--synth-iters N] [--dur <seconds>]
+#       [--genre <g>] [--mode sample-instrument|synth|both] [--iters N] [--synth-iters N] [--optimize N] [--dur <seconds>]
 #       [--r2 | --local] [--no-iteration-stems] [--render-stems solo|demucs] [--no-visuals] [--force]
 #
 #   --url      YouTube link (required unless --title names an already-extracted track dir)
@@ -44,6 +44,8 @@
 #   --iters    cap on sample-instrument calibration iterations (default: calibrate_loop.py MAX_ITERS; the loop
 #              stops earlier after PATIENCE steps without a beyond-noise improvement; best iteration is kept)
 #   --synth-iters  synth calibration iterations (default = --iters)
+#   --optimize N  (off by default) after each mode's calibration loop, N more renders of the knob search
+#              (auto-calibrate.sh --optimize, optimize_knobs.py); a calibrated mode without it is calibrated again
 #   --dur      render seconds per render (default: the whole bars of the track, bars*240/bpm - never past the
 #              song end, so the pattern cannot loop back to bar 0)
 #   --r2       host on the project's public R2 bucket (default); --local serves on localhost:5555
@@ -83,7 +85,7 @@ else
   RENDER_NOTE="record-strudel-blackhole.js RAW capture + uniform speed correction (ffmpeg wallclock restamp)"
 fi
 
-TRIAL_BPM="" URL="" TITLE="" PREFIX="" GENRE_OVERRIDE="" MODE="both" ITERS="" SYNTH_ITERS="" DUR="" HOSTING="${MIDIGREP_HOSTING:-r2}" FORCE="" ITER_STEMS_ARG=() RENDER_STEMS_ARG=() VISUALS="1"
+TRIAL_BPM="" URL="" TITLE="" PREFIX="" GENRE_OVERRIDE="" MODE="both" ITERS="" SYNTH_ITERS="" OPTIMIZE="0" DUR="" HOSTING="${MIDIGREP_HOSTING:-r2}" FORCE="" ITER_STEMS_ARG=() RENDER_STEMS_ARG=() VISUALS="1"
 
 usage() { sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
 log() { echo "[editable-pipeline] $*" >&2; }
@@ -97,6 +99,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --mode) MODE="${2:?--mode needs a value}"; shift 2;;
   --iters) ITERS="${2:?--iters needs a value}"; shift 2;;
   --synth-iters) SYNTH_ITERS="${2:?--synth-iters needs a value}"; shift 2;;
+  --optimize) OPTIMIZE="${2:?--optimize needs a number of renders}"; shift 2;;
   --dur) DUR="${2:?--dur needs a value}"; shift 2;;
   --r2) HOSTING="r2"; shift;;
   --local) HOSTING="local"; shift;;
@@ -473,9 +476,12 @@ preflight_render() {
 }
 
 # ---------------------------------------------------------------- stage 7: generate + calibrate
+# optimized <workdir>: --optimize N asks for nothing, or the BEST there already had a search of at least N renders
+optimized() { [ "$OPTIMIZE" = 0 ] || [ "$(cat "$1/best.optimized" 2>/dev/null || echo 0)" -ge "$OPTIMIZE" ]; }
+
 run_sample_instrument() {
   local W="$PW/sample-instrument"; mkdir -p "$W"
-  if stage_done "$W/best.strudel" "$W/best.wav" "$W/best.cmp.json" "$W/best.params" && params_ok "$W/best.params" && code_ok "$W" && inputs_ok "$W"; then
+  if stage_done "$W/best.strudel" "$W/best.wav" "$W/best.cmp.json" "$W/best.params" && params_ok "$W/best.params" && code_ok "$W" && inputs_ok "$W" && optimized "$W"; then
     log "stage 7 skip (sample-instrument): best render exists in $W"; return 0; fi
   local why; why="$(stale_reason "$W")"; [ -z "$why" ] || log "stage 7 (sample-instrument): $why - stale, rerunning"
   rm -f "$W/result.json"   # a rerun invalidates what stages 8-9 derived from the old best render
@@ -484,7 +490,7 @@ run_sample_instrument() {
   key_arg=(); [ -n "$KEY" ] && key_arg=(--key "$KEY")
   "$ROOT/scripts/auto-calibrate.sh" --stems "$TRACK" --gen-stems "$GEN_STEMS" --base "$BASE" --inst "$INST_BASE""samples.json" \
     --bpm "$BPM" ${key_arg[@]+"${key_arg[@]}"} --genre "$GENRE" --genre-ref "$GENRE_REF" --bars "$BARS" ${ITERS:+--iters "$ITERS"} --dur "$DUR" \
-    --bass-sound "${SND}_bass" --lead-sound "${SND}_lead" \
+    --bass-sound "${SND}_bass" --lead-sound "${SND}_lead" --optimize "$OPTIMIZE" \
     --mode sample-instrument --workdir "$W" 2>&1 | tee "$W/calibrate.log" >&2
   local cal_rc="${PIPESTATUS[0]}"
   [ "$cal_rc" -eq 0 ] || die "sample-instrument auto-calibrate exited $cal_rc (see $W/calibrate.log)"
@@ -494,13 +500,14 @@ run_sample_instrument() {
   # "BEST: calN overall=X  params: BM SG CL LLPF HG MG BL LH SU stem|off" (BL = bass-lpf, LH = lead high-pass Hz; 0 = generator default;
   # SU = sub octave up; the last token = the calibrator-chosen --bass-shape, carried into the stage-9 generator note below)
   echo "${best##*params: }" > "$W/best.params"
+  echo "$OPTIMIZE" > "$W/best.optimized"
   code_ok "$W" || echo "$CODE_VER" > "$W/best.code"
   sleep 3
 }
 
 run_synth() {
   local W="$PW/synth"; mkdir -p "$W"
-  if stage_done "$W/best.strudel" "$W/best.wav" "$W/best.cmp.json" "$W/best.params" && params_ok "$W/best.params" && code_ok "$W" && inputs_ok "$W"; then
+  if stage_done "$W/best.strudel" "$W/best.wav" "$W/best.cmp.json" "$W/best.params" && params_ok "$W/best.params" && code_ok "$W" && inputs_ok "$W" && optimized "$W"; then
     log "stage 7 skip (synth): best render exists in $W"; return 0; fi
   local why; why="$(stale_reason "$W")"; [ -z "$why" ] || log "stage 7 (synth): $why - stale, rerunning"
   rm -f "$W/result.json"
@@ -525,7 +532,7 @@ run_synth() {
   log "stage 7: auto-calibrate synth (iters cap=${SYNTH_ITERS:-default})"
   "$ROOT/scripts/auto-calibrate.sh" --stems "$TRACK" --gen-stems "$GEN_STEMS" --base "$BASE" \
     --bpm "$BPM" ${key_arg[@]+"${key_arg[@]}"} --genre "$GENRE" --genre-ref "$GENRE_REF" --bars "$BARS" ${SYNTH_ITERS:+--iters "$SYNTH_ITERS"} --dur "$DUR" \
-    --mode synth --workdir "$W" ${start_arg[@]+"${start_arg[@]}"} 2>&1 | tee "$W/calibrate.log" >&2
+    --optimize "$OPTIMIZE" --mode synth --workdir "$W" ${start_arg[@]+"${start_arg[@]}"} 2>&1 | tee "$W/calibrate.log" >&2
   local cal_rc="${PIPESTATUS[0]}"
   [ "$cal_rc" -eq 0 ] || die "synth auto-calibrate exited $cal_rc (see $W/calibrate.log)"
   local best; best="$(grep '^BEST:' "$W/calibrate.log" | tail -1)"
@@ -533,6 +540,7 @@ run_synth() {
   inputs_key > "$W/best.inputs"
   # "BEST: calN overall=X  params: BM SG CL LLPF HG MG BL LH SU stem|off" (the chosen bass shape is the last token)
   echo "${best##*params: }" > "$W/best.params"
+  echo "$OPTIMIZE" > "$W/best.optimized"
   code_ok "$W" || echo "$CODE_VER" > "$W/best.code"
   sleep 3
 }
