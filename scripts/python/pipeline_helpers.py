@@ -1006,12 +1006,15 @@ def control_track_path(genre: str, exclude_key: str, repo_root: Path | None = No
     """``instrumental.wav`` of the first ``eval/datasets/reference_tracks.yaml`` track with the same genre and a
     different cache_key - the chance-control song for ``compare_audio.py --control``. It is the control's
     INSTRUMENTAL (built from its stems on demand), because the scored reference is an instrumental too.
+    A candidate whose ``original.wav`` is the scored track's own file (a ``~trial`` copy of a reference track) is
+    skipped: a song cannot be its own chance control.
     A candidate with an ``original.wav`` but no complete stems is skipped (the next one is tried); the lookup raises
     ``FileNotFoundError`` only when such candidates exist and none of them has stems."""
     import yaml  # local: only this subcommand needs it
 
     root = repo_root or Path(__file__).resolve().parents[2]
     doc = yaml.safe_load((root / "eval" / "datasets" / "reference_tracks.yaml").read_text(encoding="utf-8")) or {}
+    own = root / ".cache" / "stems" / exclude_key / "original.wav"
     unusable: list[str] = []
     for track in doc.get("tracks") or []:
         key = track.get("cache_key")
@@ -1019,6 +1022,8 @@ def control_track_path(genre: str, exclude_key: str, repo_root: Path | None = No
             continue
         d = root / ".cache" / "stems" / key
         if not (d / "original.wav").is_file():
+            continue
+        if own.is_file() and own.samefile(d / "original.wav"):
             continue
         try:
             return instrumental_path(d)
