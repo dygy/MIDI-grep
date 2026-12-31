@@ -278,6 +278,17 @@ anything, the bass PART comes from the view too (2026-11-08): its `bass.wav` is 
 source changes, `models/<snd>_bass/.source`). Before, BibiBabydoll's bass voice played the notes of the bass stem's vocal
 bleed with grains of that bleed while the 808 sat in the view (render bass chroma vs the stem 0.008).
 
+**Separator opt-in (2026-12-31, `MIDIGREP_SEPARATOR=roformer-sw`):** stage 1 can use BS-RoFormer SW
+(`separate_roformer.py`, model in `roformer_worker.py`, own venv `scripts/python/.venv-roformer` from
+`requirements-roformer.txt`: numpy 2 / torch 2.13 cannot live in the pipeline venv). Demucs stays the default and
+`separate.py` is untouched, so cached Demucs stems keep their key (the other separator has its own). Measured on 5 tracks:
+cleaner stems on synthetic ground truth (instrumental SDR +3..+5 dB over Demucs), full pipeline mostly lower - not a default.
+An extracted track keeps its stems (stage 1 skips); the flag takes effect on a new extraction.
+
+**Rejected instrument (2026-12-31):** a part whose transcription yields no pitch-verifiable sample (SW Tatuagem: -67 dB
+bass view, 675 notes of noise, one grain) is listed in `instruments/verification.json` `rejected`; `build_instruments.py`
+leaves it out and the generator writes no voice for it, like a stem with no notes. It stops the run only if no part is left.
+
 **Self-diagnosis (2026-11-08, `scripts/python/diagnose.py`, editable-pipeline stage 12):** never report a run by its overall
 score alone (owner: BibiBabydoll was reported while `tempo_similarity` sat at 0.17). Every score component of the mix and of
 each stem is compared with the range the reference tracks reach in the same mode (`eval/datasets/reference_metrics.json`,
