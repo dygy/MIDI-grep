@@ -219,6 +219,7 @@ def diagnose(vdir: Path, track: Path | None = None, refs_path: Path = REFS) -> d
     return {"version_dir": str(vdir), "track": track.name, "mode": mode, "references": len(refs.get("sources") or []),
             "red_count": len(flags), "flags": flags, "red_metrics": red, "tempo": tempo, "absent_stems": absent,
             "worst_sections": worst_sections(comp), "within_reference_range": ok,
+            "perceptual": comp["comparison"].get("perceptual"),       # reported only: never ranked, never RED
             "overall": vals.get("mix.overall_similarity"), "section_aware": vals.get("mix.section_aware_similarity")}
 
 
@@ -229,6 +230,10 @@ def render_text(d: dict) -> str:
              + ("" if d["references"] else " (NO reference ranges for this mode - run record-refs)")
              + (f" [absent in the original: {', '.join(d['absent_stems'])}]" if d.get("absent_stems") else "")]
     lines += [f"  RED {f}" for f in d["flags"]]
+    p = d.get("perceptual")
+    if p:
+        lines.append(f"  perceptual {p['similarity']:.3f} (MERT, not in the score)" if "similarity" in p
+                     else f"  perceptual not measured: {p.get('error')}")
     for s in d["worst_sections"]:
         lines.append(f"  worst {s['t0']:.0f}-{s['t1']:.0f}s score {s['score']:.3f}: {s['drag']} "
                      f"{s['drag_value']:.3f} (track {s['drag_track_value']:.3f})"
@@ -269,7 +274,8 @@ def table(summaries: list[Path]) -> str:
             head = (f"{Path(s['track_dir']).name[:28]:28} {r['mode'][:6]:6} {r.get('similarity_overall', 0):.4f} / "
                     f"{r.get('similarity_section_aware', 0):.4f} {r.get('gate_verdict', '?'):4} "
                     f"RED {d.get('red_count', '?')}")
-            rows.append(head)
+            sim = (d.get("perceptual") or {}).get("similarity")
+            rows.append(head + (f"  perceptual {sim:.3f}" if sim is not None else ""))
             rows += [f"      {f}" for f in (d.get("flags") or [])[:4]]
     return "\n".join(rows)
 

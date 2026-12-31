@@ -2424,6 +2424,9 @@ def main():
                             'is reused only when its provenance (original / rendered / control bytes, -d, --config, '
                             'compare code version) equals this call\'s; otherwise the analysis is computed as usual. '
                             'The editability verdict is always computed fresh from --strudel.')
+    parser.add_argument('--perceptual', action='store_true',
+                       help='Also write comparison.perceptual (MERT embedding similarity, perceptual.py): reported '
+                            'only, no score reads it')
     parser.add_argument('-o', '--output', default=None, metavar='PATH',
                        help='Write the results JSON (or the editability-fail payload) to this path')
 
@@ -2578,6 +2581,11 @@ def main():
         sys.exit(1)
     if wanted:
         compare_reuse.stamp(results, wanted, reused_from=args.reuse_from if reused else None)
+    if args.perceptual and not results['comparison'].get('render_empty'):
+        import perceptual
+        results['comparison']['perceptual'] = perceptual.compare(
+            args.original, args.rendered, tempo=results['original']['rhythm']['tempo'],
+            lag_s=results['comparison']['temporal']['lag_seconds'], duration=args.duration)
     stamp_editability(results)  # spec 003 keys ride along on every write/print below
     if args.output:
         save_comparison_json(results, args.output)
