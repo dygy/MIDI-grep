@@ -1123,7 +1123,7 @@ def main() -> int:
         bass_attack_bars = BS.format_bars([n for n in bass_shape_notes if n.attack], nbars, 16, midi_name)
     # MULTISAMPLE (multisample.py): where the lead instrument holds several takes of a pitch, each written lead/chord note
     # plays the one that sounds most like the stem there (.n() parallel to the note arrays); loop tables are then per take.
-    # Bass notes always play the main sample: per-note bass takes scored worse (Regime -0.006).
+    # Bass notes always play the main sample: per-note bass takes scored worse (Regime -0.005 bass only).
     take_bars: dict[str, list[str]] = {}
     lead_takes_loops, lead_takes_grains = None, None
     voices_ = {n: v for n, v in (("lead", lead_bars), ("leadLegato", lead_legato), ("chords", chord_bars),
