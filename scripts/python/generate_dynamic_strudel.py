@@ -736,6 +736,15 @@ def pitched_map(pack_dir: Path, base: str) -> dict:
     return out
 
 
+def rejected_roles(pack_dir: Path) -> set[str]:
+    """{"bass", "lead"} parts stage 5 rejected (build_instruments.py: no sample survived pitch verification). Like a
+    stem with no transcribed notes, such a part has no voice. Instrument names are ``<slug>_<role>``."""
+    path = pack_dir / "instruments" / "verification.json"
+    if not path.is_file():
+        return set()
+    return {name.rsplit("_", 1)[-1] for name in json.loads(path.read_text()).get("rejected", [])}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Dynamic note-material Strudel generator.")
     ap.add_argument("--stems-dir", required=True, type=Path)
@@ -1010,6 +1019,11 @@ def main() -> int:
     else:
         bass_bars = midi_to_bars(args.bass_midi, args.bpm, nbars, pick="low", lo=blo, hi=bhi, register=bass_reg)
         lead_bars = midi_to_bars(args.lead_midi, args.bpm, nbars, pick="loud", lo=llo, hi=lhi)
+    rejected = rejected_roles(args.pack_dir)
+    if "bass" in rejected:
+        bass_bars = []
+    if "lead" in rejected:
+        lead_bars = []
     if not bass_bars and not lead_bars:
         print("ERROR: no note material extracted", file=sys.stderr)
         return 1

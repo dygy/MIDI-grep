@@ -187,6 +187,7 @@ def build_instruments(models: list[Path], kit_dir: Path, out_dir: Path, base_url
     kit = resolve_kit(kit_dir)  # validate everything before writing anything
     plans: dict[str, dict[str, Path]] = {}
     report: dict[str, list[dict]] = {}
+    rejected: dict[str, Path] = {}   # parts with no verifiable sample: no instrument, the piece has no such voice
     cover: dict[str, dict] = {}
     for model_dir in models:
         meta = load_metadata(model_dir)
@@ -202,7 +203,13 @@ def build_instruments(models: list[Path], kit_dir: Path, out_dir: Path, base_url
                 cover[name] = coverage([n.pitch for n in read_midi_notes(meta.midi_path)],
                                        [_pg_note_midi(n) for n in plans[name]])
             if not plans[name]:
-                raise ValueError(f"model {model_dir}: no sample survived pitch verification")
+                del plans[name]
+                rejected[name] = model_dir
+                print(f"build_instruments: model {model_dir}: no sample survived pitch verification - no {name} "
+                      f"instrument, the piece has no such voice", file=sys.stderr)
+    if rejected and not plans:
+        raise ValueError(f"model {', '.join(map(str, rejected.values()))}: no sample survived pitch verification - "
+                         "no pitched part to build")
 
     instruments: dict[str, dict[str, str]] = {}
     for name, notes in plans.items():
@@ -229,6 +236,7 @@ def build_instruments(models: list[Path], kit_dir: Path, out_dir: Path, base_url
                    for n, rows in report.items()}
         (out_dir / VERIFICATION_FILE).write_text(
             json.dumps({"tolerance_st": VERIFY_TOLERANCE_ST, "summary": summary, "coverage": cover,
+                        "rejected": sorted(rejected),
                         "samples": report}, indent=2) + "\n",
             encoding="utf-8")
     (out_dir / "samples.json").write_text(json.dumps(manifest.to_json_dict(), indent=2) + "\n", encoding="utf-8")

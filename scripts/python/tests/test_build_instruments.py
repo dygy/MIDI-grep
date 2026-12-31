@@ -175,3 +175,37 @@ def test_verification_keeps_relabels_and_drops_mislabelled_samples(tmp_path: Pat
     assert acts == {"a2": "kept", "g2": "relabelled", "a#2": "dropped", "f2": "dropped"}
     assert rep["summary"]["tone_bass"] == {"kept": 1, "relabelled": 1, "dropped": 2}
     assert not (out / "tone_bass" / "g2.wav").exists() and (out / "tone_bass" / "d3.wav").is_file()
+
+
+def _pitched_model(root: Path, name: str, note: str, wave) -> Path:
+    import soundfile as sf
+    model = root / "models" / name
+    (model / "pitched").mkdir(parents=True)
+    sf.write(model / "pitched" / f"{note}.wav", wave, 44100, subtype="FLOAT")
+    meta = {"name": name, "pitched_map": {note: f"pitched/{note}.wav"}, "sounding_rms": 0.01,
+            "pitch_range_hz": [27.5, 1000.0], "grains": []}
+    (model / "metadata.json").write_text(json.dumps(meta))
+    return model
+
+
+def test_a_part_with_no_verifiable_sample_is_left_out_not_fatal(kit: Path, tmp_path: Path) -> None:
+    """Tatuagem on RoFormer stems (2026-12-31): the bass stem is -67 dB of bleed, Basic Pitch wrote 675 notes in it and
+    its one grain has no pitch. That part has no instrument - like a stem with no notes - and the run goes on."""
+    import numpy as np
+    t = np.arange(22050) / 44100
+    lead = _pitched_model(tmp_path, "demo_lead", "a3", 0.5 * np.sin(2 * np.pi * 220 * t))
+    bass = _pitched_model(tmp_path, "demo_bass", "f3", 0.3 * np.random.default_rng(0).standard_normal(4608))
+    out = tmp_path / "out"
+    manifest = build_instruments([bass, lead], kit, out, BASE)
+    assert sorted(manifest.instruments) == ["demo_lead"]
+    assert "demo_bass" not in json.loads((out / "samples.json").read_text())
+    assert not (out / "demo_bass").exists()
+    assert json.loads((out / "verification.json").read_text())["rejected"] == ["demo_bass"]
+
+
+def test_no_instrument_left_at_all_is_still_an_error(kit: Path, tmp_path: Path) -> None:
+    import numpy as np
+    bass = _pitched_model(tmp_path, "demo_bass", "f3", 0.3 * np.random.default_rng(0).standard_normal(4608))
+    with pytest.raises(ValueError, match="no sample survived pitch verification"):
+        build_instruments([bass], kit, tmp_path / "out", BASE)
+    assert not (tmp_path / "out").exists()
