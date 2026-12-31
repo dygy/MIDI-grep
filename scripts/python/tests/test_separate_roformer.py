@@ -1,6 +1,7 @@
 """MIDIGREP_SEPARATOR=roformer-sw (separate_roformer.py): 6 model stems -> our 4, unity sum, and the worker's undone input gain."""
 from __future__ import annotations
 
+import shutil
 import sys
 import types
 from pathlib import Path
@@ -69,6 +70,7 @@ def test_missing_venv_is_an_error_not_a_fallback(monkeypatch, tmp_path):
         S.separate_roformer(np.zeros((2, 100), dtype=np.float32))
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="the CLI decodes the input with ffmpeg")
 def test_cli_writes_the_four_stems_of_separate_py(tmp_path, monkeypatch):
     """Same arguments and file names as separate.py, so the Go side only swaps the script."""
     import soundfile as sf
