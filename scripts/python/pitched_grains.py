@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -555,3 +555,68 @@ def attack_aligned(grain: np.ndarray, sr: int) -> np.ndarray:
     first = int(np.argmax(np.abs(grain) >= ATTACK_FRACTION * pk))
     return grain[max(0, first - 1):] if first > 1 else grain
 
+
+
+def semitone_profile(y: np.ndarray, sr: int, n: int) -> np.ndarray:
+    """Unit vector of a sound's magnitude in semitone bands (25 Hz .. 16 kHz) over an ``n``-sample window (a shorter
+    sound counts as silence after it ends): what tells two takes of one pitch apart - harmonics, noise, brightness.
+    Level is divided out on purpose (the per-note velocity patterns own it)."""
+    nfft = 1 << max(12, math.ceil(math.log2(max(n, 2))))
+    x = np.zeros(n)
+    m = min(n, len(y))
+    x[:m] = y[:m]
+    mag = np.abs(np.fft.rfft(x, nfft))
+    f = np.fft.rfftfreq(nfft, 1.0 / sr)
+    edges = midi_to_hz(1.0) * 2 ** (np.arange(0, 12 * 10) / 12.0)
+    edges = edges[(edges >= 25.0) & (edges <= min(16000.0, sr / 2.0))]
+    power = np.concatenate(([0.0], np.cumsum(mag * mag)))
+    idx = np.searchsorted(f, edges)
+    v = np.sqrt(np.maximum(power[idx[1:]] - power[idx[:-1]], 0.0))
+    return v / (np.linalg.norm(v) + 1e-12)
+
+
+def select_variants(grains: list[Grain], primary: dict[int, Grain], target_len_s: float, min_len_s: float = 0.0,
+                    floor_rms: float = 0.0) -> dict[int, list[Grain]]:
+    """Extra takes of each pitch that sounds different through the song (the melodic/bass counterpart of
+    :func:`drum_oneshots.cut_variants`): the pitch's usable grains are split into as many spectrum clusters as there
+    are while each still stands for at least MIN_VARIANT_HITS of them, and each cluster gives its most typical grain
+    (among those long enough, if any). ``primary`` (:func:`select_per_pitch`) stays the pitch's first sample and is
+    never repeated; a pitch whose grains are one cluster gets no extra. Every take is one note-long grain, levelled to
+    the primary over their common window - the written note's level is the velocity pattern's job."""
+    from drum_oneshots import MIN_VARIANT_HITS, _medoids
+    out: dict[int, list[Grain]] = {}
+    for note, main in sorted(primary.items()):
+        pool = [g for g in grains if g.note == note and g.duration_s >= min_len_s and not _grain_silent(g, floor_rms)
+                and g.raw is not None]
+        pool = [g for g in pool if _loopable(g)] or pool
+        if len(pool) < 2 * MIN_VARIANT_HITS:
+            continue
+        sr = pool[0].sr
+        n = max(1, int(float(np.median([len(g.raw) for g in pool]))))
+        feats = np.stack([semitone_profile(g.raw, sr, n) for g in pool])
+        sim = feats @ feats.T
+        labels = None
+        for k in range(2, len(pool) // MIN_VARIANT_HITS + 1):
+            _, lab = _medoids(sim, k)
+            if np.bincount(lab, minlength=k).min() < MIN_VARIANT_HITS:
+                break
+            labels = lab
+        if labels is None:
+            continue
+        takes = []
+        for c in range(int(labels.max()) + 1):
+            idx = np.where(labels == c)[0]
+            long_enough = [i for i in idx if pool[i].duration_s >= target_len_s]
+            best = max(long_enough or list(idx), key=lambda i: float(sim[i, idx].sum()))
+            g = pool[int(best)]
+            if g is main or g.onset_s == main.onset_s:
+                continue
+            win = min(len(g.raw), len(main.raw)) / sr
+            own, ref = level_over(g, win), level_over(main, win)
+            if own <= 0.0 or ref <= 0.0:
+                continue
+            gain = min(ref / own, 1.0 / max(float(np.max(np.abs(g.audio))), 1e-9))
+            takes.append(replace(g, audio=(g.audio * gain).astype(np.float32), rms=g.rms * gain, raw=g.raw * gain))
+        if takes:
+            out[note] = takes
+    return out

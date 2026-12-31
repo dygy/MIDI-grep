@@ -317,8 +317,19 @@ class GranularTrainer:
                 key, fn = key_and_file(midi_note)
                 sf.write(str(pitched_dir / fn), g.audio, sr)
                 pitched_map[key] = f"pitched/{fn}"
+            # more takes of the pitches that sound different through the song; the generator picks one per written note
+            variants_map = {}
+            takes = pg.select_variants(grains, chosen, target, pg.stub_note_length(notes), floor_rms=floor_rms)
+            for midi_note, gs in takes.items():
+                key, fn = key_and_file(midi_note)
+                variants_map[key] = []
+                for i, g in enumerate(gs, 1):
+                    name = f"{fn[:-4]}_v{i}.wav"
+                    sf.write(str(pitched_dir / name), g.audio, sr)
+                    variants_map[key].append(f"pitched/{name}")
             grain_mode = "notes"
             extra = {"pitch_range_hz": [fmin, fmax], "target_length_sec": target, "sounding_rms": floor_rms,
+                     "variants_map": variants_map,
                      "pitched_durations_sec": {key_and_file(m)[0]: round(g.duration_s, 4) for m, g in sorted(chosen.items())}}
         else:
             import pitched_grains as pg

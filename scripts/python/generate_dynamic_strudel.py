@@ -62,6 +62,7 @@ import melodic_shape as MS  # noqa: E402  (lead/chords: retrigger only on stem a
 import drum_oneshots as DO  # noqa: E402
 import drum_pitch as DP  # noqa: E402  (the pitch each stem kick sounds, written per hit)
 import bass_dynamics as BD  # noqa: E402  (per-note bass level measured on the bass-alone render)
+import multisample as MT  # noqa: E402  (which take of a sampled pitch each note plays)
 import note_dynamics as ND  # noqa: E402  (per-note lead/chord level measured from the melodic stem, written as .velocity())
 import synth_timbre as ST  # noqa: E402  (synth mode: the lead's harmonics measured on the melodic stem, note by note)
 from editability_check import check_editability  # noqa: E402  (spec 003 detector)
@@ -524,6 +525,18 @@ def load_env_correction(path: Path, nbars: int) -> dict[str, list[float]]:
     return result
 
 
+def _js_loop(v) -> str:
+    """A loop table entry: [begin, end], or one per take (null = that take has no loop) when a pitch has several."""
+    if isinstance(v, list):
+        return "[" + ", ".join(_js_loop(x) if x else "null" for x in v) + "]"
+    return f"[{v[0]}, {v[1]}]"
+
+
+def _take_index(takes, key: str = "Math.round(noteToMidi(v.note))") -> str:
+    """The JS lookup after a loop table's name: by pitch, and by the note's take when the table holds one per take."""
+    return f"[{key}]" if not takes else f"[{key}]?.[v.n || 0]"
+
+
 def master_bus_lines(spec: dict | None) -> list[str]:
     """Strudel lines for a measured master bus (mix_dynamics.derive_master_bus). Each call is guarded with ``typeof``, so the
     SAME file plays on engines that define ``setMasterCompressor`` / ``setMasterLimiter`` (the fork) and on those that
@@ -767,6 +780,9 @@ def main() -> int:
     ap.add_argument("--bass-sound", default=None,
                     help="trackbass (custom, sample-instrument default) or a library sound "
                          "(synth default: the genre palette's bass pick)")
+    ap.add_argument("--multisample", choices=("auto", "off"), default="auto",
+                    help="sample-instrument: auto=where the instrument holds several takes of a pitch, each note plays the one "
+                         "closest to the stem there (.n()); off=every note plays the pitch's main sample")
     ap.add_argument("--lead-sound", default=None,
                     help="tracklead (custom, sample-instrument default) or a library sound "
                          "(synth default: the genre palette's lead pick)")
@@ -1105,6 +1121,33 @@ def main() -> int:
     if bass_shape_notes and bass_loop_table and any(not n.attack for n in bass_shape_notes):
         bass_legato_bars = BS.format_bars([n for n in bass_shape_notes if not n.attack], nbars, 16, midi_name)
         bass_attack_bars = BS.format_bars([n for n in bass_shape_notes if n.attack], nbars, 16, midi_name)
+    # MULTISAMPLE (multisample.py): where the lead instrument holds several takes of a pitch, each written lead/chord note
+    # plays the one that sounds most like the stem there (.n() parallel to the note arrays); loop tables are then per take.
+    # Bass notes always play the main sample: per-note bass takes scored worse (Regime -0.006).
+    take_bars: dict[str, list[str]] = {}
+    lead_takes_loops, lead_takes_grains = None, None
+    voices_ = {n: v for n, v in (("lead", lead_bars), ("leadLegato", lead_legato), ("chords", chord_bars),
+                                  ("chordsLegato", chord_legato)) if v}
+    if not synth and args.multisample == "auto" and voices_:
+        sj = args.pack_dir / "instruments" / "samples.json"
+        try:
+            takes = MT.Takes(sj, lead_sound)
+            chosen = None
+            if takes.count > 1:
+                import librosa
+                sy, ssr = librosa.load(str(args.stems_dir / "melodic.wav"), sr=22050, mono=True)
+                chosen = MT.choose(sy, ssr, args.bpm, takes, voices_)
+            if chosen:
+                pitches = sorted({p for b in voices_.values() for p in _chord_bars_pitches(b)})
+                loops = [BS.sample_loops(sj, lead_sound, pitches, take=n)[0] for n in range(takes.count)]
+                grains = [BS.grain_seconds(sj, lead_sound, pitches, take=n) for n in range(takes.count)]
+                looped = sorted(set().union(*loops))
+                take_bars = chosen
+                lead_takes_loops = {p: [t.get(p) for t in loops] for p in looped}
+                lead_loop_table = {p: next(x for x in v if x) for p, v in lead_takes_loops.items()}
+                lead_takes_grains = {p: [g[p] for g in grains] for p in looped}
+        except Exception as exc:  # noqa: BLE001 - an unreadable stem/pack leaves every note on its main sample
+            print(f"WARNING multisample: not applied ({exc})", file=sys.stderr)
     if args.bass_duck == "auto" and bass_bars and args.drums_json and args.drums_json.exists() \
             and args.drum_mode != "realstem":
         try:
@@ -1336,6 +1379,11 @@ def main() -> int:
                 if rows_:
                     bass_vel[name] = rows_
 
+    def _with_takes(row: str) -> str:
+        for name in take_bars:
+            row = row.replace(f"note(cat(...{name}))", f"note(cat(...{name})).n(cat(...{name}N))")
+        return row
+
     def _bass_notes_of(name: str) -> str:
         return f"note(cat(...{name})).velocity(cat(...{name}Vel))" if name in bass_vel else f"note(cat(...{name}))"
 
@@ -1402,21 +1450,24 @@ def main() -> int:
               f"const legatoAttack = {round(60.0 / args.bpm / 4, 4)}  // s: one grid step to fade the entry in",
               "const noLoopAttack = p => p.withValue(v => ({ ...v, attack: legatoAttack }))", ""]
     elif lead_bars and (lead_loop_table or lead_legato or chord_legato):
-        grains = BS.grain_seconds(args.pack_dir / "instruments" / "samples.json", lead_sound, lead_loop_table)
+        grains = lead_takes_grains or BS.grain_seconds(args.pack_dir / "instruments" / "samples.json", lead_sound,
+                                                       lead_loop_table)
         clip = args.lead_clip if args.lead_clip > 0 else MS.LEAD_CLIP_DEFAULT
         L += ["// sample loop [begin, end] (fractions of the grain) per written pitch (midi), measured on the grains, and",
               "// the grain's length in seconds at that pitch. Only a note LONGER than its grain loops (a shorter one plays",
               "// the grain as cut: a loop of a few ms freezes it into a buzz). Delete a pitch to play its grain once.",
-              "const leadLoop = {" + ", ".join(f"{p}: [{b}, {e}]" for p, (b, e) in sorted(lead_loop_table.items())) + "}",
+              "const leadLoop = {" + ", ".join(f"{p}: {_js_loop(v)}" for p, v in sorted(
+                  (lead_takes_loops or lead_loop_table).items())) + "}",
               "const leadGrain = {" + ", ".join(f"{p}: {d}" for p, d in sorted(grains.items())) + "}",
               "const withLeadLoop = p => p.withHap(h => h.withValue(v => { const m = Math.round(noteToMidi(v.note)); "
-              f"const l = leadLoop[m]; return l && h.duration.valueOf() * {clip:g} / cps > leadGrain[m] "
+              f"const l = leadLoop{_take_index(lead_takes_loops, 'm')}; return l && h.duration.valueOf() * {clip:g} / cps "
+              f"> leadGrain[m]{'[v.n || 0]' if lead_takes_loops else ''} "
               "? { ...v, loop: 1, loopBegin: l[0], loopEnd: l[1] } : v }))"]
         if lead_legato or chord_legato:
             L += ["// a pitch change inside a held note (leadLegato / chordsLegato): the same instrument entered at the",
                   "// start of its loop, so it has no new attack. Delete a pitch from leadLoop to retrigger it instead.",
                   f"const legatoAttack = {round(60.0 / args.bpm / 4, 4)}  // s: one grid step to fade the entry in",
-                  "const noLoopAttack = p => p.withValue(v => { const l = leadLoop[Math.round(noteToMidi(v.note))]; "
+                  "const noLoopAttack = p => p.withValue(v => { const l = leadLoop" + _take_index(lead_takes_loops) + "; "
                   "return l ? { ...v, begin: l[0], attack: legatoAttack } : { ...v, attack: legatoAttack } })"]
         L += [""]
         lead_row, chord_row = f"withLeadLoop({lead_row})", f"withLeadLoop({chord_row})"
@@ -1442,7 +1493,16 @@ def main() -> int:
             chord_gv = round(lead_g * harmony_info["gain_ratio"] * args.cal_chord, 4) if harmony_info else lead_g
             voices_g = {"lead": (lead_bars, lead_g), "leadLegato": (lead_legato or [], lead_g),
                         "chords": (chord_bars or [], chord_gv), "chordsLegato": (chord_legato or [], chord_gv)}
-            dyn = ND.note_velocities(dy, dsr, args.bpm, voices_g, glev.rms, glev.length_s, _env_mean)
+            rows_of = {n: ND.parse_slots(b) for n, b in take_bars.items()}
+
+            def _take_of(name, slot) -> int:
+                rows_ = rows_of.get(name)
+                if not rows_:
+                    return 0
+                bar = take_bars[name][slot.bar].split()
+                return int(bar[slot.index].split("@")[0])
+
+            dyn = ND.note_velocities(dy, dsr, args.bpm, voices_g, glev.rms, glev.length_s, _env_mean, _take_of)
             dyn_info["applied"] = dyn is not None
         except Exception as exc:  # noqa: BLE001 - an unmeasurable stem/pack leaves every note at the voice gain
             print(f"WARNING lead-dynamics: not applied ({exc})", file=sys.stderr)
@@ -1464,6 +1524,11 @@ def main() -> int:
                         ("chordsLegato", "chordsLegatoVel")):
             if nm in dyn:
                 L += [js_array(arr, dyn[nm]), ""]
+    if take_bars:
+        L += ["// which take of the sampled pitch each note plays (multisample.py): 0 = the instrument's main sample.", ""]
+        for name, rows_ in take_bars.items():
+            L += [js_array(f"{name}N", rows_), ""]
+    lead_row, chord_row = _with_takes(lead_row), _with_takes(chord_row)
     # the lead/chord low-pass opens where the melodic stem is brighter (fx_automation.py); unchanged when nothing does
     # not on a fitted synth lead (--lead-synth): its cutoff and filter envelope were fitted together, never measured with a curve
     if (args.fx_automation == "auto" and args.lead_synth is None and (lead_bars or chord_bars)

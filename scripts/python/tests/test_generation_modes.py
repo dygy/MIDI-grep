@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -181,3 +182,30 @@ def test_default_mode_is_sample_instrument(outputs):
     _, code_sample, _ = outputs["sample"]
     assert summary_default["mode"] == "sample-instrument"
     assert code_default == code_sample
+
+
+# ── multisample: a lead pitch with several takes ──────────────────────────────────────────
+def test_lead_notes_pick_a_take_and_bass_keeps_the_main_sample(tmp_path):
+    """Every second lead/bass key gets a second take (another key's sample): the piece writes .n() beside the lead
+    notes, never beside the bass, stays editable, and --multisample off writes none."""
+    pack = tmp_path / "pack"
+    shutil.copytree(PACK / "instruments", pack / "instruments")
+    for f in PACK.iterdir():
+        if f.name != "instruments":
+            (pack / f.name).symlink_to(f)
+    manifest = json.loads((pack / "instruments" / "samples.json").read_text())
+    sounds = {role: next(n for n in manifest if n.endswith("_" + role)) for role in ("lead", "bass")}
+    for name in sounds.values():
+        keys = list(manifest[name])
+        first = {k: v[0] if isinstance(v, list) else v for k, v in manifest[name].items()}
+        for i, k in enumerate(keys):
+            manifest[name][k] = [first[k], first[keys[(i + len(keys) // 2) % len(keys)]]]
+    (pack / "instruments" / "samples.json").write_text(json.dumps(manifest))
+    args = ("--mode", "sample-instrument", "--pack-dir", str(pack), "--lead-sound", sounds["lead"],
+            "--bass-sound", sounds["bass"])
+    _, code, _ = _run(tmp_path / "multi.strudel", *args)
+    assert ".n(cat(...leadN))" in code and "let leadN = [" in code
+    assert "bassN" not in code
+    assert check_editability(code).passed
+    _, off, _ = _run(tmp_path / "off.strudel", *args, "--multisample", "off")
+    assert "leadN" not in off

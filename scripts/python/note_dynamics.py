@@ -87,15 +87,14 @@ class GrainLevels:
         import soundfile as sf
         from bass_shape import _label_midi
         data = json.loads(Path(samples_json).read_text())
-        self.keys: list[tuple[int, np.ndarray, int]] = []
+        self.keys: list[tuple[int, list[tuple[np.ndarray, int]]]] = []    # (key, its takes: main first)
         for key, files in (data.get(instrument) or {}).items():
             midi = _label_midi(str(key))
-            f = files[0] if isinstance(files, list) else files
-            path = Path(samples_json).parent / f
-            if midi is None or not path.exists():
+            paths = [Path(samples_json).parent / f for f in (files if isinstance(files, list) else [files])]
+            if midi is None or not all(p.exists() for p in paths):
                 continue
-            y, sr = sf.read(str(path))
-            self.keys.append((midi, y if y.ndim == 1 else y.mean(axis=1), sr))
+            takes = [sf.read(str(p)) for p in paths]
+            self.keys.append((midi, [(y if y.ndim == 1 else y.mean(axis=1), sr) for y, sr in takes]))
 
     def _nearest(self, pitch: int):
         best = None
@@ -106,14 +105,18 @@ class GrainLevels:
 
     def length_s(self, pitch: int) -> float:
         k = self._nearest(pitch)
-        return len(k[1]) / k[2] / 2 ** ((pitch - k[0]) / 12) if k else 0.0
+        if not k:
+            return 0.0
+        y, sr = k[1][0]
+        return len(y) / sr / 2 ** ((pitch - k[0]) / 12)
 
-    def rms(self, pitch: int, window_s: float) -> float:
+    def rms(self, pitch: int, window_s: float, take: int = 0) -> float:
         """RMS over the first ``window_s`` of OUTPUT time of the note (the sample's own window is ``speed`` times longer)."""
         k = self._nearest(pitch)
         if not k:
             return 0.0
-        midi, y, sr = k
+        midi, takes = k
+        y, sr = takes[take % len(takes)]
         speed = 2 ** ((pitch - midi) / 12)
         return _rms(y[: max(1, int(window_s * speed * sr))])
 
@@ -130,7 +133,8 @@ def robust_clamp(v: np.ndarray, k: float = 3.0) -> np.ndarray:
 
 def note_velocities(stem: np.ndarray, sr: int, bpm: float, voices: dict[str, tuple[list[str], float]],
                     grain: Callable[[int, float], float], grain_len: Callable[[int], float],
-                    env_mean: Callable[[float, float], float]) -> Optional[dict[str, list[str]]]:
+                    env_mean: Callable[[float, float], float],
+                    take_of: Optional[Callable[[str, "Slot"], int]] = None) -> Optional[dict[str, list[str]]]:
     """{voice: per-bar velocity strings mirroring that voice's bars} or None when no voice could be parsed/measured.
 
     ``voices`` maps a name to (bars, played gain of that voice); ``grain(pitch, window_s)`` is the RMS the instrument
@@ -154,7 +158,8 @@ def note_velocities(stem: np.ndarray, sr: int, bpm: float, voices: dict[str, tup
         a = int(t0 * sr)
         seg = stem[a: a + max(1, int(w * sr))]
         e = env_mean(t0, t0 + w)
-        played = np.sqrt(sum((voices[n][1] * grain(p, w) * e) ** 2 for n, s in members for p in s.pitches))
+        played = np.sqrt(sum((voices[n][1] * (grain(p, w, take_of(n, s)) if take_of else grain(p, w)) * e) ** 2
+                             for n, s in members for p in s.pitches))
         sl = _rms(seg)
         if sl > 1e-6 and played > 1e-9:
             ratio[t0] = sl / played
