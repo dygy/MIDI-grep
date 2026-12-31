@@ -1,0 +1,3 @@
+# Venv of MIDIGREP_SEPARATOR=roformer-sw (separate_roformer.py) (separate from requirements.txt: numpy>=2, torch>=2.13).
+#   python3.11 -m venv scripts/python/.venv-roformer && scripts/python/.venv-roformer/bin/pip install -r scripts/python/requirements-roformer.txt
+audio-separator[cpu]==0.49.2

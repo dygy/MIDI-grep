@@ -251,3 +251,7 @@ scripts/python/synth_timbre.py (synth mode, `--lead-timbre stem` default): lead/
 drum_oneshots.cut_variants / assign_variants: stage 4 writes sample_pack/drums/bd_vN.wav + variants.json (each one-shot
 stands for >= 4 hits); build_instruments lists them under "bd" in instruments/samples.json; the generator writes bd:N per
 hit (generate_dynamic_strudel.measured_drum_variants). sample-cache.ts never trusts the TTL for http://localhost.
+
+## Separator opt-in and rejected instruments
+- MIDIGREP_SEPARATOR=roformer-sw: stage 1 runs separate_roformer.py + roformer_worker.py (venv .venv-roformer, requirements-roformer.txt); default demucs, its stem-cache key unchanged.
+- build_instruments.py leaves out a part with no pitch-verified sample (verification.json "rejected"); generate_dynamic_strudel.py writes no voice for it.

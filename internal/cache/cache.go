@@ -18,6 +18,35 @@ var scriptsToHash = []string{
 	"separate.py",
 }
 
+// SeparatorEnv selects the stage-1 separation model (empty = demucs).
+const SeparatorEnv = "MIDIGREP_SEPARATOR"
+
+// separators maps a separator to its entry script and to the files hashed into the cache version ON TOP of
+// scriptsToHash. Demucs adds none, so its version - and every cached Demucs stem - is what it always was.
+var separators = map[string]struct {
+	script string
+	hashed []string
+}{
+	"demucs":      {script: "separate.py"},
+	"roformer-sw": {script: "separate_roformer.py", hashed: []string{"separate_roformer.py", "roformer_worker.py"}},
+}
+
+func separatorName() string {
+	if name := os.Getenv(SeparatorEnv); name != "" {
+		return name
+	}
+	return "demucs"
+}
+
+// SeparatorScript is the script of the selected separator.
+func SeparatorScript() (string, error) {
+	sep, ok := separators[separatorName()]
+	if !ok {
+		return "", fmt.Errorf("%s=%q: expected demucs or roformer-sw", SeparatorEnv, separatorName())
+	}
+	return sep.script, nil
+}
+
 // computedVersion is calculated once at startup from script hashes
 var computedVersion string
 
@@ -96,7 +125,13 @@ func computeScriptVersion(cacheDir string) string {
 
 	hasher := sha256.New()
 
-	for _, script := range scriptsToHash {
+	files := scriptsToHash
+	if name := separatorName(); name != "demucs" {
+		hasher.Write([]byte(name))
+		files = append(append([]string{}, scriptsToHash...), separators[name].hashed...)
+	}
+
+	for _, script := range files {
 		scriptPath := filepath.Join(scriptsDir, script)
 		data, err := os.ReadFile(scriptPath)
 		if err != nil {

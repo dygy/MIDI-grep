@@ -84,3 +84,4 @@ eval/datasets/genre_labels_auto.yaml
 # Machine-local helpers: the second-Mac runner (host names, Tailscale) and Playwright MCP scratch
 /tools/mac_b.sh
 /.playwright-mcp/
+scripts/python/.venv-roformer/
