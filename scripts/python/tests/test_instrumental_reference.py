@@ -53,6 +53,24 @@ def test_control_resolves_to_the_other_tracks_instrumental(tmp_path: Path) -> No
     assert found == tmp_path / ".cache" / "stems" / "B" / "instrumental.wav"
 
 
+def test_control_is_never_the_scored_song_itself(tmp_path: Path) -> None:
+    # a "~trial" copy of the first reference track has another cache_key but the same audio
+    (tmp_path / "eval" / "datasets").mkdir(parents=True)
+    (tmp_path / "eval" / "datasets" / "reference_tracks.yaml").write_text(
+        "tracks:\n  - {genre: g, cache_key: A}\n  - {genre: g, cache_key: B}\n")
+    for key, audio in (("A", b"song a"), ("B", b"song b"), ("A ~trial x", None)):
+        d = tmp_path / ".cache" / "stems" / key
+        d.mkdir(parents=True)
+        _stems(d)
+        if audio is None:
+            (d / "original.wav").unlink()
+            (d / "original.wav").symlink_to(tmp_path / ".cache" / "stems" / "A" / "original.wav")
+        else:
+            (d / "original.wav").write_bytes(audio)
+    found = ph.control_track_path("g", "A ~trial x", repo_root=tmp_path)
+    assert found == tmp_path / ".cache" / "stems" / "B" / "instrumental.wav"
+
+
 def test_every_scorer_uses_the_instrumental_not_original_wav() -> None:
     drv = (ROOT / "scripts" / "editable-pipeline.sh").read_text()
     assert 'compare_audio.py" "$INSTRUMENTAL" "$WAV"' in drv and 'compare_audio.py" "$TRACK/original.wav"' not in drv
