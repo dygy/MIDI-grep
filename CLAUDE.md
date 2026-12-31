@@ -402,6 +402,17 @@ free semitone template search (Dumb 0.803, Enter -0.008). Open: one one-shot per
 changes by section; Enter/Tatuagem/VEM CÁ brightness (quiet frames: digital silence where the stem has hiss; Tatuagem's
 drum highs).
 
+**Effect dynamics (2026-12-31, `fx_automation.lpf_bars(close=True)`, `voice_dynamics.py`):** the lead/chord `.lpf` now
+also closes: a run of >= 4 bars darker than both the typical bar and the calibrated filter (beyond the noise) plays at the
+stem's own bandwidth. After BEST, `auto-calibrate.sh` renders the drums and the lead/chords alone and writes a per-bar level
+(env-correction `drums` / `lead`) on bars that differ from their stem beyond the noise; kept only if neither score drops more
+than `calibration_noise` (`AC_VDYN=off` skips). Single renders at the best knobs, 9 tracks x 2 modes, all levers vs none:
+references overall -0.0033..+0.0055, section -0.0024..+0.0016; the cost of closing is `brightness_similarity` (down to -0.126
+on Sem Aliança / Enter synth; worst non-reference: Enter synth overall -0.0071, VEM CÁ synth section -0.0066) until a calibration reopens `lead_lpf`. Measured and not added:
+per-section duck depth (only Sem Aliança / Tatuagem differ; envelope_corr fell), reverb/delay send (0-10 free decays on a
+whole melodic stem), drive (harmonic ratio moves beyond noise only on Dumb Blond Bitches / VAGABUNDO and nothing maps it to
+a `.distort` amount without a render probe).
+
 **Autopilot (2026-11-08, `scripts/python/autopilot.py`; owner: "the orchestrator is too dumb, absolutely unreliable"):**
 `autopilot.py run` is how improvement batches run - not hand-picked tracks. One batch (one at a time, `autopilot.pid`):
 the environment doctor (`doctor.py --fix`: venv imports, Node build, the renderer's Chromium (`~/.cache/puppeteer`; it must LAUNCH - on Node 26 puppeteer's unzip left a 180 KB app, so a truncated build is removed, reinstalled, and unpacked with `ditto` if puppeteer truncates it again), ffmpeg, `bin/clickhouse` on `.clickhouse/db` -

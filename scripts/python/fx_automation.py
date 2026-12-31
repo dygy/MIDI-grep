@@ -14,11 +14,12 @@ drop never reached it. Per bar (one bar = one cycle of the song's grid) this mea
 Only the melodic cutoff is played (lead and chords). The bass and drum cutoffs follow which notes and hits sound, and
 tails / autocorrelation are recorded only: too few free decays for a per-bar reverb, no way to separate a delay.
 
-Rule (``lpf_bars``), open only: the calibrated static low-pass is the floor and belongs to the typical (median) bar. A bar
-whose stem bandwidth is wider beyond the noise gets ``static x bar / median``; every other bar keeps the static value.
-The calibrator's ``--lead-lpf`` therefore scales the whole curve. No bar opens -> None, and the piece is written as
-before. Closing the filter where the original is darker was measured and rejected: with the knobs unchanged it lowered
-the overall score of all four references in both modes (up to -0.004) and brightness by up to 0.08.
+Rule (``lpf_bars``): the calibrated static low-pass belongs to the typical (median) bar. A bar whose stem bandwidth is
+wider beyond the noise gets ``static x bar / median`` (the calibrator's ``--lead-lpf`` scales that part). Closing
+(``close``): a run of ``CLOSE_MIN_BARS`` or more bars darker than BOTH the typical bar and the static filter beyond the
+noise plays at the stem's own bandwidth. Every other bar keeps the static value; nothing moves -> None and the piece is
+written as before. Following the stem down proportionally (``static x bar / median``) was measured and rejected: it
+closed bars the original still has content in (all four references lost up to 0.004, brightness up to 0.08).
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ OCCUPIED = 0.99             # ITU occupied bandwidth: all but 1 % (-20 dB) of th
 ACTIVE_ENERGY = 1e-3        # a frame sounds when its power is within 30 dB of the stem's loud (p95) frames
 MIN_ACTIVE = 0.25           # a (half-)bar is measured when at least this fraction of its frames sound
 NOISE_SIGMAS = 2.0
+CLOSE_MIN_BARS = 4          # a filter closing is a move of an arrangement block (section_map merges shorter ones)
 MAX_HZ = 20000              # top of the scored range (compare_audio.FREQ_BANDS high)
 TAIL_DB = 25.0              # fall needed to read a free decay (T25)
 TAIL_MIN_S = 0.3
@@ -157,8 +159,8 @@ def measure(stems_dir: Path, bpm: float, nbars: int, cache: Path | None = None) 
     return out
 
 
-def lpf_bars(state: dict, static_hz: float) -> list[int] | None:
-    """One low-pass cutoff per bar, never below ``static_hz``; None when every bar keeps it."""
+def lpf_bars(state: dict, static_hz: float, *, close: bool = False) -> list[int] | None:
+    """One low-pass cutoff per bar; None when every bar keeps ``static_hz``. ``close``: see the module docstring."""
     raw = state["cutoff_hz"]
     # 3-bar median: one odd bar (a riser, a cymbal bleeding in) is not a filter move
     smooth = [float(np.median([c for c in raw[max(0, i - 1):i + 2] if c])) if c else None for i, c in enumerate(raw)]
@@ -167,12 +169,24 @@ def lpf_bars(state: dict, static_hz: float) -> list[int] | None:
         return None
     ref = float(np.median(known))
     static = int(round(static_hz))
+    margin = NOISE_SIGMAS * state["noise_oct"]
     out = []
     for c in smooth:
         value = static
-        if c and math.log2(c / ref) > NOISE_SIGMAS * state["noise_oct"]:
+        if c and math.log2(c / ref) > margin:
             value = int(round(min(static * c / ref, max(static, MAX_HZ))))
         out.append(value)
+    if close:
+        # darker than the piece's typical bar AND than the calibrated filter: the original has nothing up there
+        dark = [bool(c) and math.log2(ref / c) > margin and math.log2(static / c) > margin for c in smooth]
+        i = 0
+        while i < len(dark):
+            j = i
+            while j < len(dark) and dark[j]:
+                j += 1
+            if j - i >= CLOSE_MIN_BARS:
+                out[i:j] = [int(round(c)) for c in smooth[i:j]]
+            i = max(j, i + 1)
     return None if all(v == static for v in out) else out
 
 

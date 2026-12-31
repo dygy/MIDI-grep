@@ -471,7 +471,7 @@ def bar_env_pattern(stem_path: Path, nbars: int, bpm: float, *,
 
 
 ENV_STEPS = 4   # --env-steps default: envelope steps per bar (one per beat); stem_repair.py gates on the same grid
-ENV_CORRECTION_VOICES = ("bass", "lead", "master")
+ENV_CORRECTION_VOICES = ("bass", "lead", "drums", "master")
 ENV_CORRECTION_CLAMP = "clamp"   # reserved key in load_env_correction()'s result
 
 
@@ -891,7 +891,8 @@ def main() -> int:
                     help="stem = each written bass note carries the .velocity() the calibrator measured on the bass-alone "
                          "render against the bass stem (env-correction JSON 'bass_notes'); off = the voice level only")
     ap.add_argument("--fx-automation", choices=("auto", "off"), default="auto",
-                    help="auto: the lead/chord .lpf opens per bar where the melodic stem is brighter (fx_automation.py)")
+                    help="auto: the lead/chord .lpf moves per bar with the melodic stem - opens where it is brighter, closes over "
+                         ">=4 bars where it is darker than the filter (fx_automation.py)")
     ap.add_argument("--env-correction", type=Path, default=None, metavar="PATH",
                     help="JSON from calibrate_dynamic.py --env-correction-out: per-BAR multipliers "
                          "(voices.bass/lead/master) applied to the per-bar gain envelopes, so "
@@ -1470,14 +1471,14 @@ def main() -> int:
             # beside the track's other analyses; `.pipeline/stems` (the stage-3c view) already is inside `.pipeline`
             cache_dir = source_stems.parent if source_stems.parent.name == ".pipeline" else source_stems / ".pipeline"
             state = FX.measure(args.stems_dir, args.bpm, nbars, cache_dir / "fx_state.json")
-            moved = FX.lpf_bars(state["melodic"], static_lpf)
+            moved = FX.lpf_bars(state["melodic"], static_lpf, close=True)
         except Exception as exc:  # noqa: BLE001 - an unmeasurable stem keeps the static filter
             print(f"WARNING fx-automation: not applied ({exc})", file=sys.stderr)
             moved = None
         if moved:
             lead_voice = lead_voice.replace(f".lpf({static_lpf})", FX.pattern(moved))
-            L += ["// lead/chord .lpf is one value per bar: it opens where the melodic stem is brighter (fx_automation.py);",
-                  f"// {static_lpf} Hz is the floor. Replace the pattern with one number to hold the filter still.", ""]
+            L += ["// lead/chord .lpf is one value per bar, following the melodic stem (fx_automation.py): it opens where the stem",
+                  f"// is brighter than usual and closes where it is darker than {static_lpf} Hz. One number holds the filter still.", ""]
     lead_clip = args.lead_clip if args.lead_clip > 0 else MS.LEAD_CLIP_DEFAULT
     lead_timbre = None
     if stem_lead:

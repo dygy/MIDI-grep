@@ -635,6 +635,36 @@ PYL
   memcall record-best "${MEM_ARGS[@]}" --workdir "$WORK" --run-id "$RUN_ID" --tag "$BEST_REC_TAG" --tsv "$BEST_TSV" --best-env "$WORK/best.env.json" ${LEAD_FIT_JSON:+--lead-fit "$LEAD_FIT_JSON"}
 fi
 
+# ---- per-bar level of the drums and the lead/chords (scripts/python/voice_dynamics.py) ----------------------------
+# The BEST piece's voices rendered alone against their stems: a bar that differs from the typical one beyond the noise
+# gets a gain multiplier (env-correction JSON 'drums' / 'lead'). Kept only if neither score drops beyond the
+# calibration noise and the gate does not turn from PASS to FAIL. AC_VDYN=off skips it.
+VDYN="${AC_VDYN_PY:-$ROOT/scripts/python/voice_dynamics.py}"
+if [ "${AC_VDYN:-on}" != off ] && [ "$RC" -eq 0 ] && [ -n "$best_tag" ] && [ -s "$WORK/best.strudel" ]; then
+  rm -f "$WORK"/vdyn.*
+  if "$PY" "$VDYN" solo --strudel "$WORK/best.strudel" --prefix "$WORK/vdyn" >"$WORK/vdyn.log" 2>&1; then
+    for g in drums melodic; do
+      [ -s "$WORK/vdyn.$g.strudel" ] && { render_one "$WORK/vdyn.$g.strudel" "$WORK/vdyn.$g.wav" "$WORK/vdyn.$g.render.log" || echo "[vdyn] $g RENDER FAILED"; }
+    done
+    if "$PY" "$VDYN" env --env "$WORK/best.env.json" --stems-dir "$GEN_STEMS" --prefix "$WORK/vdyn" --bpm "$BPM" --bars "$BARS" --out "$WORK/vdyn.env.json"; then
+      read -r BM SG CL LLPF HG MG BL LH SU KB DL LC <<<"$best_params"; KB="${KB:-0}"; DL="${DL:-0}"; LC="${LC:-0}"
+      VW="$WORK/vdyn.wav"; VC="$WORK/vdyn.cmp.json"
+      if gen_piece "$WORK/vdyn.strudel" "$WORK/vdyn.gen.json" "$WORK/vdyn.gen.log" --env-correction "$WORK/vdyn.env.json" \
+         && render_one "$WORK/vdyn.strudel" "$VW" "$WORK/vdyn.render.log" \
+         && "$PY" "$CMP" "$ORIG" "$VW" -d "$SONG_S" -j ${CONTROL_ARG[@]+"${CONTROL_ARG[@]}"} > "$VC" 2>/dev/null; then
+        VGATE=$("$PY" "$GATE" --comparison "$VC" --genre "$GENRE_REF" --mode "$MODE" 2>/dev/null) || VGATE="n/a"
+        read -r VOVER VSECT < <("$PY" -c "import json;d=json.load(open('$VC'))['comparison'];print(round(d['overall_similarity'],4),round(d.get('section_aware_similarity',0),4))")
+        if "$PY" "$VDYN" keep --before "$WORK/best.cmp.json" --after "$VC" \
+           && ! { [[ "$best_gate" == *PASS* ]] && [[ "$VGATE" == *FAIL* ]]; }; then
+          echo "[vdyn] kept: overall=$VOVER section_aware=$VSECT (was $best)"
+          cp "$WORK/vdyn.strudel" "$WORK/best.strudel"; cp "$VW" "$WORK/best.wav"; cp "$VC" "$WORK/best.cmp.json"
+          cp "$WORK/vdyn.env.json" "$WORK/best.env.json"; best="$VOVER"; best_gate="$VGATE"
+        else echo "[vdyn] dropped: overall=$VOVER section_aware=$VSECT costs more than the noise (was $best)"; fi
+      else echo "[vdyn] generation/render/compare FAILED - BEST unchanged"; fi
+    else echo "[vdyn] no bar of the drums or lead moves beyond noise (or nothing to measure) - BEST unchanged"; fi
+  else echo "[vdyn] cannot split the piece into voices ($(tail -1 "$WORK/vdyn.log")) - BEST unchanged"; fi
+fi
+
 # ---- loudness stage (scripts/python/mix_dynamics.py) -----------------------------------------------------------
 # The score is level-invariant, so the loop above never sees how loud a render is. This stage takes the BEST piece (same
 # knobs, same env) and moves ONE lever, --master-gain, onto the instrumental's RMS: up to MIX_ROUNDS render -> measure ->
