@@ -614,6 +614,7 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
   references within noise; a curve that costs more than the noise is dropped.
 - [x] **(PR #78) Synth timbre sine choice is rounding-proof across CPUs; CI python job 35 min.**
 - [x] **(PR #80) MERT perceptual similarity reported beside the score (`comparison.perceptual`, not in the gate).**
+- [x] **(PR #82) A `~trial` copy of a reference track is never its own chance control; bass transcription study (pYIN/CREPE/YourMT3+): Basic Pitch stays.**
 ### Open
 
 - [ ] **Per-voice grid phase for the lead.** The drums already quantise on their measured beat phase; the lead needs the
