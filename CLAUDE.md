@@ -402,6 +402,19 @@ free semitone template search (Dumb 0.803, Enter -0.008). Open: one one-shot per
 changes by section; Enter/Tatuagem/VEM CÁ brightness (quiet frames: digital silence where the stem has hiss; Tatuagem's
 drum highs).
 
+**Effect dynamics (2026-12-31, `fx_automation.lpf_bars(close=True)`, `voice_dynamics.py`):** the lead/chord `.lpf` can
+also close (`--fx-close auto`, OFF by default: brightness_similarity fell by up to 0.13 and Enter synth overall by 0.007): a
+run of >= 4 bars darker than both the typical bar and the calibrated filter (beyond the noise) plays at the stem's own
+bandwidth. After BEST, `auto-calibrate.sh` renders the drums and the lead/chords alone and writes a per-bar level
+(env-correction `drums` / `lead`) on bars that differ from their stem beyond the noise; kept only if neither score drops more
+than `calibration_noise` (`AC_VDYN=off` skips). Single renders at the best knobs on main after PR #75, default (both level curves,
+closing off) vs none: the four references overall -0.0008..+0.0020, section -0.0042..+0.0027; Enter synth +0.0006 /
++0.0051; VEM CÁ synth section -0.0058 (drums -0.0023 and lead -0.0035 each inside the noise, together not) - the stage's
+own keep rule drops the curves there. With closing on, Enter synth overall is -0.0073 from the filter alone. Measured and not added:
+per-section duck depth (only Sem Aliança / Tatuagem differ; envelope_corr fell), reverb/delay send (0-10 free decays on a
+whole melodic stem), drive (harmonic ratio moves beyond noise only on Dumb Blond Bitches / VAGABUNDO and nothing maps it to
+a `.distort` amount without a render probe).
+
 **Autopilot (2026-11-08, `scripts/python/autopilot.py`; owner: "the orchestrator is too dumb, absolutely unreliable"):**
 `autopilot.py run` is how improvement batches run - not hand-picked tracks. One batch (one at a time, `autopilot.pid`):
 the environment doctor (`doctor.py --fix`: venv imports, Node build, the renderer's Chromium (`~/.cache/puppeteer`; it must LAUNCH - on Node 26 puppeteer's unzip left a 180 KB app, so a truncated build is removed, reinstalled, and unpacked with `ditto` if puppeteer truncates it again), ffmpeg, `bin/clickhouse` on `.clickhouse/db` -
