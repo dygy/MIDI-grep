@@ -596,6 +596,23 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #67) Tests check the bass cutoff and sub-split endpoints by rule:** they pinned numbers measured on the pre-wipe stems.
 - [x] **(PR #68) Per-bar lead/chords low-pass from the melodic stem (open-only):** within noise on all five tracks; SOLTEIRA sample brightness 0.793 -> 0.819. Open: closing sweeps.
 
+- [x] **(PR #70) Synth lead/chords timbre measured from the melodic stem:** one stock oscillator + up to three sines +
+  `.noise()` instead of a preset; Taka synth 0.865 -> 0.881, SOLTEIRA / VAGABUNDO / Dumb within noise or up.
+- [x] **(PR #71) Re-strike threshold from the track's own band-rise split; drum loud-bar fallback reads the whole stem.**
+- [x] **(PR #72) Kick pitch per hit chosen by spectrum match among the stem's measured pitches:** Sem Aliança chroma
+  0.42 -> 0.50.
+- [x] **(PR #73) Several kick one-shots per track (3-19 medoids); localhost packs never served stale:** full runs, sample-
+  instrument: Sem Aliança 0.836 -> 0.890 (FAIL -> PASS), Tatuagem 0.851 -> 0.879, Dumb Blond 0.872 -> 0.907, VAGABUNDO
+  0.876 -> 0.888; Regime and Taka within noise.
+- [x] **(PR #74) Offline renderer renders its windows in parallel lanes** (<= 1 LSB from the sequential path).
+- [x] **(PR #75) Opt-in BS-RoFormer SW separator (`MIDIGREP_SEPARATOR=roformer-sw`):** cleaner stems on synthetic truth,
+  finished pieces lower on 4 of 5 tracks - Demucs stays the default. A part with no verifiable sample has no voice
+  instead of stopping the run.
+- [x] **(PR #76) Opt-in knob optimizer (`--optimize N`, GP):** beyond noise on 1 of 8 acceptance runs (Dumb Blond synth
+  0.817 -> 0.826); the damped loop already reaches the knobs' limit on most tracks.
+- [x] **(PR #77) Per-bar drum and lead levels from the solo voices; closing lead filter opt-in (`--fx-close auto`):**
+  references within noise; a curve that costs more than the noise is dropped.
+- [x] **(PR #78) Synth timbre sine choice is rounding-proof across CPUs; CI python job 35 min.**
 ### Open
 
 - [ ] **Per-voice grid phase for the lead.** The drums already quantise on their measured beat phase; the lead needs the
