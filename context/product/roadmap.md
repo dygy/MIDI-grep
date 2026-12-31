@@ -613,6 +613,7 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #77) Per-bar drum and lead levels from the solo voices; closing lead filter opt-in (`--fx-close auto`):**
   references within noise; a curve that costs more than the noise is dropped.
 - [x] **(PR #78) Synth timbre sine choice is rounding-proof across CPUs; CI python job 35 min.**
+- [x] **(PR #80) MERT perceptual similarity reported beside the score (`comparison.perceptual`, not in the gate).**
 ### Open
 
 - [ ] **Per-voice grid phase for the lead.** The drums already quantise on their measured beat phase; the lead needs the
