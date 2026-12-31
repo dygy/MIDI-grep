@@ -469,6 +469,18 @@ pipeline run. Not yet run end to end inside editable-pipeline.sh (loudness stage
 **Reproducing a pipeline piece outside its track dir needs `.pipeline/*.json` too** (`bass_f0.json`; without it the
 generator only WARNs and writes the legacy typed bass) - check the piece against `best.strudel` before comparing scores.
 
+**Perceptual similarity, reported only (2026-12-31, `scripts/python/perceptual.py`, `compare_audio.py --perceptual`,
+editable-pipeline stage 8):** `comparison.perceptual` = MERT-v1-95M layer 6, windows of 4 bars aligned by the compare's lag,
+mean cosine over 0.5 s blocks minus `data/mert_center.json` (`raw` = uncentred). NOT in `overall_similarity`, the gate or the
+RED flags (owner's decision); `diagnose.py` prints it. Why (owner: SOLTEIRA at 0.85 "is not recognisable"): on 9 tracks x 2
+modes the score already ranked every render's own song first (SOLTEIRA 0.851 vs Dumb Blond Bitches 0.500), but a render with
+ANOTHER track's lead stem over its own drums and bass lost only 0.26-0.31 of the own-vs-other-song gap; MERT lost 0.57-0.65
+(own-vs-other separation in units of the cross-song spread: 8.9-10.4 vs score 4.4-4.9, temporal half 9.1-9.6). Layer chosen
+on those same tracks (layers 3-6 behaved alike); no listening test beyond the one complaint. CLAP ranked 1 of 9 synth
+renders first, chroma-CENS separated weakly - rejected. Measured values: own 0.43 (synth) / 0.54 (sample-instrument) on
+average, another song at most 0.19. Model: `perceptual.py fetch` once per machine (~380 MB, pinned revision; ~2 GB peak RAM
+for the whole compare, ~20 s); without it the field is `{"error": ...}` and nothing else changes.
+
 **RAM guard (2026-11-08, `scripts/python/mem_guard.py`):** mistral-small (~14 GB) was loaded with ~6 GB available - 16.8
 of 17 GB swap, the swap files ate the disk. Both Ollama calls (stage 1b `genre_text.py`, stage 11 visuals) wait up to
 `MIDIGREP_MEM_WAIT_S` (600 s) for the model's own size (Ollama `/api/tags`) to be available, else skip with the reason

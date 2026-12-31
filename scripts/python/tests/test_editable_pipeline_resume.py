@@ -51,6 +51,7 @@ STUBS = {
         'pack_sync.write_state(pack, base, a[a.index("--bucket") + 1], h)\n',
     "compare_audio.py": 'import sys\nsys.exit(9)\n',        # stops the pipeline right after stage 7 (stage 8 dies)
     "transcribe.py": 'import sys\nopen(sys.argv[2], "w").write("mid")\n',
+    "cache_budget.py": "",   # the real preflight reads THIS machine's free disk and RAM (test_cache_budget.py covers it)
 }
 
 

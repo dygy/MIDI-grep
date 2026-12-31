@@ -588,7 +588,7 @@ score_and_promote() {
   # else it analyses as before. The editability verdict is stamped by this same call - no second editability_check run.
   local cmp_rc=0 reuse_arg=()
   [ -s "$W/best.cmp.json" ] && reuse_arg=(--reuse-from "$W/best.cmp.json")
-  "$PY" "$SP/compare_audio.py" "$INSTRUMENTAL" "$WAV" -d "$COMPARE_SECONDS" -j --strudel "$STR" -o "$CJ" \
+  "$PY" "$SP/compare_audio.py" "$INSTRUMENTAL" "$WAV" -d "$COMPARE_SECONDS" -j --perceptual --strudel "$STR" -o "$CJ" \
     ${reuse_arg[@]+"${reuse_arg[@]}"} ${control_arg[@]+"${control_arg[@]}"} \
     >"$W/compare.stdout" 2>"$W/compare.stderr" || cmp_rc=$?
   [ -s "$CJ" ] || die "stage 8 compare_audio wrote no comparison.json for $mode (rc=$cmp_rc, see $W/compare.stderr)"
