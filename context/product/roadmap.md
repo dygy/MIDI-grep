@@ -615,6 +615,7 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #78) Synth timbre sine choice is rounding-proof across CPUs; CI python job 35 min.**
 - [x] **(PR #80) MERT perceptual similarity reported beside the score (`comparison.perceptual`, not in the gate).**
 - [x] **(PR #82) A `~trial` copy of a reference track is never its own chance control; bass transcription study (pYIN/CREPE/YourMT3+): Basic Pitch stays.**
+- [x] **(PR #83) Several takes per lead pitch in sample-instrument (`--multisample auto`): overall within noise, MERT up on all 9 tracks; bass takes rejected.**
 ### Open
 
 - [ ] **Per-voice grid phase for the lead.** The drums already quantise on their measured beat phase; the lead needs the
