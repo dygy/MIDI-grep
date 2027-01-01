@@ -617,6 +617,7 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #82) A `~trial` copy of a reference track is never its own chance control; bass transcription study (pYIN/CREPE/YourMT3+): Basic Pitch stays.**
 - [x] **(PR #83) Several takes per lead pitch in sample-instrument (`--multisample auto`): overall within noise, MERT up on all 9 tracks; bass takes rejected.**
 - [x] **(PR #85) Synth warm start from track features (median of the 5 nearest bests): 9 tracks, first render 0.773 -> 0.809, best 0.829 -> 0.852, renders 6.2 -> 4.9; sample-instrument keeps the neighbour start.**
+- [x] **(PR #87) Synth drum machine chosen by score after BEST (4 extra renders): Tatuagem synth 0.829 -> 0.848 (LinnDrum), Taka 0.882 -> 0.889; others unchanged.**
 ### Open
 
 - [ ] **Per-voice grid phase for the lead.** The drums already quantise on their measured beat phase; the lead needs the
