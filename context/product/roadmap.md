@@ -618,6 +618,8 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #83) Several takes per lead pitch in sample-instrument (`--multisample auto`): overall within noise, MERT up on all 9 tracks; bass takes rejected.**
 - [x] **(PR #85) Synth warm start from track features (median of the 5 nearest bests): 9 tracks, first render 0.773 -> 0.809, best 0.829 -> 0.852, renders 6.2 -> 4.9; sample-instrument keeps the neighbour start.**
 - [x] **(PR #87) Synth drum machine chosen by score after BEST (4 extra renders): Tatuagem synth 0.829 -> 0.848 (LinnDrum), Taka 0.882 -> 0.889; others unchanged.**
+- [x] **(PR #89) Diagnosis skips a stem that sounds in under the gate's silence fraction of the beats: Tatuagem REDs 10 -> 4 / 12 -> 4, scores unchanged.**
+- [x] **(PR #90) Frame activity independent of 1-LSB noise, loudness-weighted mel/chroma; floors re-derived (owner approved): sample-instrument 0.88/0.87, synth 0.80/0.79.**
 ### Open
 
 - [ ] **Per-voice grid phase for the lead.** The drums already quantise on their measured beat phase; the lead needs the
