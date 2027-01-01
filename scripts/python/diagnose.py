@@ -19,8 +19,11 @@ What it checks, from files the pipeline already wrote (``comparison.json``, ``st
 * the worst section windows, each with the component that drags it down.
 
 A stem the original does not really have (Tatuagem No Pescoço: bass.wav is bleed at -63 dB, the low end is a tuned
-808 kick in the drums) is ABSENT: its RMS is under the generator's gate ``silence`` fraction of the loudest stem's.
-Its per-stem metrics compare a render with bleed and are skipped (listed in ``absent_stems``), not flagged.
+808 kick in the drums) is ABSENT: its RMS is under the generator's gate ``silence`` fraction of the loudest stem's,
+or it reaches that level in under the same ``silence`` fraction of the song's beats (the stage-3c view of that track:
+a few double kicks moved from the drums, loud enough for the whole-file RMS, sounding in 5% of the beats; the stem
+metrics are means over frames, so they scored the silence). Its per-stem metrics are skipped (listed in
+``absent_stems``), not flagged.
 
 Usage:
   diagnose.py run <vNNN dir> [--track <track dir>] [--json-out <file>]   writes <vNNN>/diagnosis.json, prints it
@@ -79,21 +82,35 @@ def stem_sources(vdir: Path, track: Path) -> dict[str, Path]:
 
 
 def absent_stems(track: Path, sources: dict[str, Path] | None = None) -> list[str]:
-    """Stems whose RMS is below the generator's gate silence fraction of the loudest stem's (bleed, not a part).
-    ``sources`` = the files the stem comparison used (:func:`stem_sources`); default the track's stems."""
+    """Stems that are not a part of the song: their RMS is below the generator's gate ``silence`` fraction of the
+    loudest stem's (bleed), or fewer than a ``silence`` fraction of the beats (``metadata.json`` bpm) reach that level
+    (a few fragments in a silent file). ``sources`` = the files the stem comparison used (:func:`stem_sources`);
+    default the track's stems."""
     import inspect
     import numpy as np
     import soundfile as sf
     import generate_dynamic_strudel as G
     silence = inspect.signature(G.bar_env_pattern).parameters["silence"].default
-    rms = {}
+    audio, rates = {}, {}
     for st in STEMS:
         p = (sources or {}).get(st) or track / f"{st}.wav"
         if p.is_file():
-            y, _ = sf.read(str(p), dtype="float32", always_2d=True)
-            rms[st] = float(np.sqrt(np.mean(np.square(y.mean(1)))))
-    loud = max(rms.values(), default=0.0)
-    return [st for st, v in rms.items() if loud > 0 and v < silence * loud]
+            y, rates[st] = sf.read(str(p), dtype="float32", always_2d=True)
+            audio[st] = y.mean(1)
+    rms = {st: float(np.sqrt(np.mean(np.square(y)))) for st, y in audio.items()}
+    floor = silence * max(rms.values(), default=0.0)
+    bpm = (_load(track / "metadata.json") or {}).get("bpm")
+
+    def sounding(st: str) -> float:
+        """Fraction of whole beats at or above the floor (1.0 when there is no tempo or no whole beat)."""
+        beat = int(round(60.0 / bpm * rates[st])) if bpm else 0
+        n = len(audio[st]) // beat if beat else 0
+        if not n:
+            return 1.0
+        beats = audio[st][: n * beat].reshape(n, beat)
+        return float(np.mean(np.sqrt(np.mean(np.square(beats), axis=1)) >= floor))
+
+    return [st for st, v in rms.items() if floor > 0 and (v < floor or sounding(st) < silence)]
 
 
 def metrics(vdir: Path, skip_stems: tuple[str, ...] = ()) -> dict[str, float]:

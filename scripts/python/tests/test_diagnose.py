@@ -138,3 +138,21 @@ def test_a_stem_is_judged_absent_from_the_file_it_was_compared_with(tmp_path, re
     (v / "stem_sources.json").write_text(json.dumps({"bass": ".pipeline/stems/bass.wav", "drums": "drums.wav",
                                                     "melodic": "melodic.wav"}))
     assert D.diagnose(v, refs_path=refs)["absent_stems"] == []
+
+
+def test_a_stem_of_a_few_loud_fragments_is_absent(tmp_path, refs):
+    # Tatuagem No Pescoço (2027-01-01): stage 3c moved a few double kicks into a silent bass stem. Their level passed
+    # the whole-file RMS test, the stem metrics averaged the silence and six bass components read RED.
+    import numpy as np
+    sf = pytest.importorskip("soundfile")
+    v = _piece(tmp_path, "tat", _comparison(135.0, 135.0), 135.0, 0.6)
+    sr = 22050
+    beat = int(round(60.0 / 135.0 * sr))
+    tone = 0.5 * np.sin(2 * np.pi * 110 * np.arange(40 * beat) / sr).astype(np.float32)
+    for name in ("drums", "melodic"):
+        sf.write(str(v.parent / f"{name}.wav"), tone, sr)
+    for sounding, absent in ((2, ["bass"]), (20, [])):      # 5% of the beats vs a bass with long breaks
+        bass = np.zeros_like(tone)
+        bass[: sounding * beat] = tone[: sounding * beat]
+        sf.write(str(v.parent / "bass.wav"), bass, sr)
+        assert D.diagnose(v, refs_path=refs)["absent_stems"] == absent
