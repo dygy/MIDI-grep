@@ -41,7 +41,8 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, Field
 
-from pitched_grains import VERIFY_TOLERANCE_ST, _note_midi as _pg_note_midi, coverage, read_midi_notes, stem_sounding_rms, verify_samples
+from pitched_grains import (VERIFY_OCTAVE_MARGIN_ST, VERIFY_TOLERANCE_ST, _note_midi as _pg_note_midi, assess, coverage,
+                            is_silent, midi_to_hz, read_midi_notes, stem_sounding_rms, verify_samples)
 
 # Chromatic names; the 'c#' spelling is what Strudel and models/regime_instruments/r2/samples.json use.
 NOTE_NAMES: tuple[str, ...] = ("c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b")
@@ -68,13 +69,14 @@ class ModelMetadata(BaseModel):
     source_audio: str | None = None             # the stem the grains were cut from
     sounding_rms: float | None = None           # that stem's sounding frame-RMS level (trainer; older models: re-measured)
     grains: list[Grain] = Field(default_factory=list)
+    variants_map: dict[str, list[str]] = Field(default_factory=dict)   # note -> further takes of that pitch
 
 
 class InstrumentManifest(BaseModel):
     """The in-memory form of instruments/samples.json."""
 
     base: str
-    instruments: dict[str, dict[str, str]]
+    instruments: dict[str, dict[str, str | list[str]]]
     kit: dict[str, list[str]]
 
     def to_json_dict(self) -> dict[str, object]:
@@ -176,6 +178,16 @@ def sounding_floor(meta: ModelMetadata) -> float | None:
     return None
 
 
+def _take_ok(path: Path, note: str, lo_hi, floor_rms: float | None) -> bool:
+    """A further take of a pitch must pass what the main sample passed: audible, and measuring as that note."""
+    import soundfile as sf
+    y, sr = sf.read(str(path), dtype="float32", always_2d=False)
+    midi = _note_midi(note)
+    lo = lo_hi[0] or midi_to_hz(midi - VERIFY_OCTAVE_MARGIN_ST)
+    hi = lo_hi[1] or midi_to_hz(midi + VERIFY_OCTAVE_MARGIN_ST)
+    return not is_silent(y, sr, floor_rms or 0.0) and assess(y, sr, midi, lo, hi).note == midi
+
+
 def build_instruments(models: list[Path], kit_dir: Path, out_dir: Path, base_url: str,
                       verify: bool = True) -> InstrumentManifest:
     """Copy wavs into ``out_dir`` and write ``out_dir/samples.json``; returns the manifest.
@@ -189,12 +201,22 @@ def build_instruments(models: list[Path], kit_dir: Path, out_dir: Path, base_url
     report: dict[str, list[dict]] = {}
     rejected: dict[str, Path] = {}   # parts with no verifiable sample: no instrument, the piece has no such voice
     cover: dict[str, dict] = {}
+    takes: dict[str, dict[str, list[Path]]] = {}
+    src_names: dict[str, dict[str, str]] = {}
+    ranges: dict[str, tuple] = {}
+    floors: dict[str, float | None] = {}
     for model_dir in models:
         meta = load_metadata(model_dir)
         name = meta.name or model_dir.name
         if name in plans or name in KIT_SOUNDS:
             raise ValueError(f"duplicate or reserved instrument name {name!r} (model {model_dir})")
         plans[name] = resolve_notes(model_dir, meta)
+        # only the melodic instrument's takes are played (the generator writes no .n() for bass: it scored worse)
+        takes[name] = {} if name.endswith("_bass") else {note: [model_dir / f for f in files]
+                                                         for note, files in meta.variants_map.items()}
+        src_names[name] = {note: src.name for note, src in plans[name].items()}
+        ranges[name] = meta.pitch_range_hz or (None, None)
+        floors[name] = sounding_floor(meta)
         if verify:
             lo_hi = meta.pitch_range_hz or (None, None)
             plans[name], rows = verify_samples(plans[name], fmin=lo_hi[0], fmax=lo_hi[1], floor_rms=sounding_floor(meta))
@@ -211,7 +233,7 @@ def build_instruments(models: list[Path], kit_dir: Path, out_dir: Path, base_url
         raise ValueError(f"model {', '.join(map(str, rejected.values()))}: no sample survived pitch verification - "
                          "no pitched part to build")
 
-    instruments: dict[str, dict[str, str]] = {}
+    instruments: dict[str, dict[str, str | list[str]]] = {}
     for name, notes in plans.items():
         (out_dir / name).mkdir(parents=True, exist_ok=True)
         instruments[name] = {}
@@ -219,6 +241,17 @@ def build_instruments(models: list[Path], kit_dir: Path, out_dir: Path, base_url
             rel = f"{name}/{note_filename(note)}"
             shutil.copyfile(src, out_dir / rel)
             instruments[name][note] = rel
+            # further takes of the pitch ("note": [main, take 1, ...]; the pattern's .n() picks one, 0 = main).
+            # A relabelled main sample has none (its takes were cut under the old label).
+            extra = []
+            for i, take in enumerate(takes[name].get(note, []) if src.name == src_names[name].get(note) else [], 1):
+                if verify and not _take_ok(take, note, ranges[name], floors[name]):
+                    continue
+                trel = f"{name}/{note_filename(note)[:-4]}_v{i}.wav"
+                shutil.copyfile(take, out_dir / trel)
+                extra.append(trel)
+            if extra:
+                instruments[name][note] = [rel, *extra]
     (out_dir / "kit").mkdir(parents=True, exist_ok=True)
     kit_entries: dict[str, list[str]] = {}
     for sound, src in kit.items():

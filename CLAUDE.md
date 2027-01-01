@@ -390,6 +390,23 @@ Regime 0.920/0.912 -> 0.920/0.909, VAGABUNDO 0.876/0.871 -> 0.887/0.876, Dumb 0.
 variants for hh / sd (Sem -0.012). The same day's `sample-cache.ts` fix: a `http://localhost` pack is refetched by every
 render (a rebuilt pack rendered within the cache TTL played the old one-shots).
 
+**Several takes per lead pitch (2026-12-31, `pitched_grains.select_variants`, `multisample.py`, `--multisample auto|off`,
+sample-instrument):** a pitch sample stood for every time the stem plays the pitch. Where the pitch sounds different
+through the song the trainer now also writes further takes (the drum-variant rule: as many spectrum medoids as there are
+while each stands for >= 4 usable grains; one note-long grain each, levelled to the main sample - the note's level stays
+with the velocity patterns), samples.json lists `"note": [main, take 1, ...]`, and each written lead/chord note plays the
+take closest to the stem there (`.n()` parallel to the note arrays, loop tables per take). Without `.n()` the piece is
+main's byte for byte. Single renders from each best's knobs, instruments rebuilt from the same stems (overall /
+section-aware, main -> takes): Regime 0.9211/0.9118 -> 0.9236/0.9157, VAGABUNDO 0.8880/0.8772 -> 0.8888/0.8819, Dumb
+0.9074/0.9055 -> 0.9059/0.9038, Taka 0.9023/0.9003 -> 0.9041/0.9005, Sem 0.8896/0.8861 -> 0.8920/0.8903, Enter
+0.8548/0.8370 -> 0.8531/0.8434, VEM CÁ 0.8652/0.8797 -> 0.8657/0.8798, SOLTEIRA 0.8495/0.8539 -> 0.8493/0.8540,
+Tatuagem 0.8794/0.9036 -> 0.8783/0.9033. A SMALL gain: every overall delta is within noise, section-aware rose beyond
+0.005 only on Enter; melodic-solo mel corr and MERT (not in the score) rose on all nine, melodic-solo envelope corr fell
+on eight. Rejected: takes for the BASS too (Regime 0.9176/0.9092 with both, 0.9160/0.9050 bass only, vs 0.9211/0.9118);
+the manifest lists no bass takes. Not yet run through the calibration loop.
+Do not read solo-stem `mel_corr` as evidence on its own: on a mostly silent solo it moves with 1 LSB render noise (Sem's
+bass solo, no bass change, renders within 2 LSB of each other: 0.687 vs 0.777, envelope_corr identical).
+
 **Kick pitch chosen by spectrum match (2026-12-30, `drum_pitch._choose_by_match`, sample-instrument):** Sem Aliança no
 Dedo's render drums had chroma -0.05 against the stem in whole sections: the merge of hit readings into one "common pitch"
 took the scatter of unreadable hits for noise, so 301 of 321 kicks played the one-shot's 47.7 Hz where the stem sits at

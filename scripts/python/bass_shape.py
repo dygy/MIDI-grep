@@ -595,7 +595,8 @@ def _label_midi(label: str) -> int | None:
     return (int(m.group(3)) + 1) * 12 + base
 
 
-def sample_loops(samples_json: Path, instrument: str, pitches) -> tuple[dict[int, tuple[float, float]], dict]:
+def sample_loops(samples_json: Path, instrument: str, pitches, take: int = 0
+                 ) -> tuple[dict[int, tuple[float, float]], dict]:
     """{midi: (loopBegin, loopEnd)} for every written ``pitches`` entry whose playing grain is loopable.
 
     Strudel plays a note with the instrument key NEAREST to it (first key wins a tie, in manifest order), so the
@@ -609,7 +610,7 @@ def sample_loops(samples_json: Path, instrument: str, pitches) -> tuple[dict[int
         if str(key).startswith("_"):
             continue
         midi = _label_midi(str(key))
-        f = files[0] if isinstance(files, list) else files
+        f = files[take % len(files)] if isinstance(files, list) else files    # a key's takes (multisample.py)
         path = Path(samples_json).parent / f
         if midi is None or not path.exists():
             continue
@@ -636,14 +637,15 @@ def sample_loops(samples_json: Path, instrument: str, pitches) -> tuple[dict[int
     return table, stats
 
 
-def grain_seconds(samples_json: Path, instrument: str, pitches) -> dict[int, float]:
+def grain_seconds(samples_json: Path, instrument: str, pitches, take: int = 0) -> dict[int, float]:
     """{midi: seconds the grain Strudel plays for it lasts} (the nearest key's file, sped to the pitch)."""
     import soundfile as sf
     inst = __import__("json").loads(Path(samples_json).read_text()).get(instrument) or {}
     keys = []
     for key, files in inst.items():
         midi = None if str(key).startswith("_") else _label_midi(str(key))
-        path = Path(samples_json).parent / (files[0] if isinstance(files, list) else files) if midi is not None else None
+        path = (Path(samples_json).parent / (files[take % len(files)] if isinstance(files, list) else files)
+                if midi is not None else None)
         if path is not None and path.exists():
             keys.append((midi, sf.info(str(path)).duration))
     out: dict[int, float] = {}

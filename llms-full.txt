@@ -272,3 +272,10 @@ per-section duck depth (only Sem Aliança / Tatuagem differ; envelope_corr fell)
 whole melodic stem), drive (harmonic ratio moves beyond noise only on Dumb Blond Bitches / VAGABUNDO and nothing maps it to
 a `.distort` amount without a render probe).
 
+
+## Lead takes: several samples per pitch (sample-instrument, 2026-12-31)
+pitched_grains.select_variants: extra takes per pitch (spectrum medoids, each standing for >= 4 usable grains; levelled to
+the main sample) -> models/<snd>/pitched/<note>_vN.wav + metadata variants_map (rave/trainer.py). build_instruments.py
+verifies each take and lists "note": [main, take 1, ...] (not for *_bass). multisample.py picks per written lead/chord
+note the take closest to melodic.wav; the generator writes leadN / leadLegatoN / chordsN / chordsLegatoN applied with
+.n(), loop tables per take (--multisample auto|off; no takes chosen = the previous bytes). Bass takes were rejected.
