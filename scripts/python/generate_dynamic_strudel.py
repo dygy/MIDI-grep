@@ -669,6 +669,11 @@ def hat_layer(energy: float, grid: dict | None, quantize: int, nbars: int) -> st
     per_bar = sum(active) / len(active)
     return "cat(" + ", ".join(f's("{x}")' for x in bars) + f").velocity({math.sqrt(energy * 8.0 / per_bar):.3g})"
 
+def drum_bank(args) -> str:
+    """The drum machine of the bank path: ``--drum-bank`` when given, else the genre palette's first-ranked one."""
+    return getattr(args, "drum_bank", "") or pick_palette_sound(args.genre, "drums")
+
+
 def measured_drum_pitch(args, stems_dir: Path | None = None) -> dict | None:
     """{class: {hit time: rate ratio}} for the kick, measured on the drums stem against the one-shot the pattern plays:
     extracted kit = the kit entry of the pack's instruments/samples.json, else drums/bd.wav; bank = the palette drum
@@ -692,7 +697,7 @@ def measured_drum_pitch(args, stems_dir: Path | None = None) -> dict | None:
         x, sr2 = sf.read(str(shot), always_2d=True)
         x = x.mean(1)
     else:
-        bank = pick_palette_sound(args.genre, "drums")
+        bank = drum_bank(args)
         rec = DP.bank_shot(bank)
         if rec is None:
             print(f"WARNING drum pitch: no recorded {bank} kick ({DP.bank_shot_path(bank)}); run: drum_pitch.py probe "
@@ -793,6 +798,9 @@ def main() -> int:
                     help="synth mode: JSON lead spec fitted by fit_lead_synth.py (lead_synth.spec_from) — the lead and "
                          "harmony voices play a plain oscillator with the fitted unison/detune/ADSR/filter-envelope "
                          "controls instead of the palette preset; its lpf replaces --lead-lpf, its gain scales the lead")
+    ap.add_argument("--drum-bank", default="",
+                    help="drum machine of --drum-mode bank (auto-calibrate's drum-bank trial picks it by score); empty = "
+                         "the genre palette's first-ranked one. The kick is tuned against that machine's recorded shot")
     ap.add_argument("--drum-mode", choices=["extracted", "bank", "realstem"], default="extracted",
                     help="extracted=DRUMS GENERATOR — the track's OWN extracted kick/snare/hat one-shots "
                          "(bd/sd/hh/oh) triggered by the detected, editable rhythm pattern (real sounds + "
@@ -1615,9 +1623,8 @@ def main() -> int:
                 bank_suffix = ""
                 label = "your extracted kit (bd/sd/hh) triggered by the detected pattern — edit it"
             else:
-                # the genre palette's first-ranked drum machine (sound_selector) — one source of
-                # truth for "the genre drum machine" across the LLM prompts and this generator
-                bank = pick_palette_sound(args.genre, "drums")
+                # --drum-bank (the calibration's measured trial), else the genre palette's first-ranked machine
+                bank = drum_bank(args)
                 bank_suffix = f'.bank("{bank}")'
                 label = f'detected groove on {bank} — edit the patterns'
             # the detected slots are counted from the hits' grid phase: `.late()` right after the stack puts them back on
