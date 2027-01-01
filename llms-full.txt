@@ -280,3 +280,7 @@ the main sample) -> models/<snd>/pitched/<note>_vN.wav + metadata variants_map (
 verifies each take and lists "note": [main, take 1, ...] (not for *_bass). multisample.py picks per written lead/chord
 note the take closest to melodic.wav; the generator writes leadN / leadLegatoN / chordsN / chordsLegatoN applied with
 .n(), loop tables per take (--multisample auto|off; no takes chosen = the previous bytes). Bass takes were rejected.
+
+## Synth drum-machine trial (drum_bank_trial.py)
+`auto-calibrate.sh` (synth, after BEST) renders the piece once per other machine with `data/drum_shots/<bank>_bd.wav`
+(`generate_dynamic_strudel.py --drum-bank`); kept only beyond `calibration_noise`. `AC_DRUM_BANKS=off` skips.

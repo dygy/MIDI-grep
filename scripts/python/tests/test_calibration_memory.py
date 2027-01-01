@@ -62,7 +62,7 @@ def run_driver(tmp_path, scores, *args, mem_db: Path | None = None, extra_env=No
     (stems / "instrumental.wav").write_text("x")
     env = {"PATH": "/usr/bin:/bin", "AC_PY": sys.executable, "AC_GEN": str(tmp_path / "gen.py"), "AC_CMP": str(tmp_path / "cmp.py"),
            "AC_CAL": str(tmp_path / "cal.py"), "AC_GATE": str(tmp_path / "gate.py"), "AC_REC": str(tmp_path / "rec.sh"),
-           "AC_NODE": "/bin/bash", "AC_SETTLE_S": "0", "AC_PGREP": "false", "AC_RECORDER_WAIT_S": "0",
+           "AC_NODE": "/bin/bash", "AC_SETTLE_S": "0", "AC_DRUM_BANKS": "off", "AC_PGREP": "false", "AC_RECORDER_WAIT_S": "0",
            "AC_REF": str(stems / "instrumental.wav"), "AC_SCORES": str(tmp_path / "scores.txt"), "AC_LOG": str(tmp_path / "gen.log"),
            "AC_NOISE": "0.005", "AC_MEM": str(MEM), "MIDIGREP_CLICKHOUSE_DB": str(mem_db or tmp_path / "chdb"),
            "AC_SHAPE_TRIAL": "0"}   # these tests count generator calls; the bass-shape trial has its own tests (test_bass_shape_trial.py)

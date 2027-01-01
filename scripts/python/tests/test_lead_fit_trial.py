@@ -75,7 +75,7 @@ def drive(tmp_path, pal, fit, *args, run="a", sa_pal=None, sa_fit=None):
     log = tmp_path / f"gen_{run}.log"
     env = {"PATH": "/usr/bin:/bin", "AC_PY": sys.executable, "AC_GEN": str(tmp_path / "gen.py"), "AC_CMP": str(tmp_path / "cmp.py"),
            "AC_CAL": str(tmp_path / "cal.py"), "AC_GATE": str(tmp_path / "gate.py"), "AC_REC": str(tmp_path / "rec.sh"),
-           "AC_NODE": "/bin/bash", "AC_SETTLE_S": "0", "AC_PGREP": "false", "AC_RECORDER_WAIT_S": "0",
+           "AC_NODE": "/bin/bash", "AC_SETTLE_S": "0", "AC_DRUM_BANKS": "off", "AC_PGREP": "false", "AC_RECORDER_WAIT_S": "0",
            "AC_REF": str(stems / "instrumental.wav"), "AC_LOG": str(log), "AC_NOISE": "0.005", "AC_MEM": str(MEM),
            "AC_SHAPE_TRIAL": "0", "MIDIGREP_CLICKHOUSE_DB": str(tmp_path / "chdb"),
            "OV_PALETTE": str(pal), "OV_FITTED": str(fit),

@@ -58,7 +58,7 @@ def db(tmp_path, monkeypatch):
     return M
 
 
-def drive(tmp_path, stem, off, *args, run="a"):
+def drive(tmp_path, stem, off, *args, run="a", banks="off"):
     """One auto-calibrate.sh run against tmp_path/chdb (shared between runs); returns (result, shapes generated, work dir)."""
     wd = tmp_path / f"work_{run}"
     for n, body in {"gen.py": STUB_GEN, "cmp.py": STUB_CMP, "cal.py": TCL.STUB_CAL, "gate.py": TCL.STUB_GATE}.items():
@@ -72,7 +72,8 @@ def drive(tmp_path, stem, off, *args, run="a"):
            "AC_CAL": str(tmp_path / "cal.py"), "AC_GATE": str(tmp_path / "gate.py"), "AC_REC": str(tmp_path / "rec.sh"),
            "AC_NODE": "/bin/bash", "AC_SETTLE_S": "0", "AC_PGREP": "false", "AC_RECORDER_WAIT_S": "0",
            "AC_REF": str(stems / "instrumental.wav"), "AC_LOG": str(log), "AC_NOISE": "0.005", "AC_MEM": str(MEM),
-           "MIDIGREP_CLICKHOUSE_DB": str(tmp_path / "chdb"), "SCORE_STEM": str(stem), "SCORE_OFF": str(off)}
+           "MIDIGREP_CLICKHOUSE_DB": str(tmp_path / "chdb"), "SCORE_STEM": str(stem), "SCORE_OFF": str(off),
+           "AC_DRUM_BANKS": banks}     # the drum-machine trial has its own test (test_drum_bank_trial.py)
     r = subprocess.run(["/bin/bash", "-u", str(AUTO), "--stems", str(stems), "--base", "http://x/", "--mode", "synth",
                         "--bpm", "130", "--key", "C# minor", "--bars", "81", "--workdir", str(wd), "--no-mix-dynamics", *args],
                        capture_output=True, text=True, env=env, timeout=300)

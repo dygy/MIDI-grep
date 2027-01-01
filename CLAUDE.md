@@ -378,6 +378,19 @@ Taka 0.865/0.840 -> 0.881/0.862; mel_corr up on all five, brightness lower on fo
 Rejected by measurement: measured partials on the BASS (all five lower, up to -0.13: the saw layer carries band balance)
 and measured ADSR (onset_f1 -0.02..-0.14).
 
+**Synth drum machine is a measured choice (2027-01-01, `scripts/python/drum_bank_trial.py`, run by `auto-calibrate.sh`
+after BEST):** every synth piece played RolandTR808, the funk palette's first name. BEST is now rendered once per other
+machine with a recorded kick (`data/drum_shots/<bank>_bd.wav`; the generator's `--drum-bank` tunes the kick against it)
+and another machine is kept only when it gains more than `calibration_noise` overall, loses no more than that
+section-aware and the gate does not turn PASS -> FAIL; `AC_DRUM_BANKS=off` skips (4 extra renders per synth run). Single
+renders at best knobs, 6 tracks x 4 machines: Tatuagem 0.829 / 0.842 -> LinnDrum 0.848 / 0.859, Taka 0.882 / 0.863 ->
+AkaiMPC60 0.889 / 0.871; VEM CÁ, Regime, VAGABUNDO, Dumb keep the 808 (others -0.006 .. -0.16). No spectrum shortcut
+predicted it (TR909 / MPC60 matched Tatuagem's drum bands and scored 0.13-0.16 lower). Also measured and REJECTED for the
+RED flags of Tatuagem / VEM CÁ: removing the synth lead high-pass (it fixes the melodic stem's band balance on Dumb Blond
+Bitches, 0.39 -> 0.94, but the mix score does not move or falls, with the lead level rescaled too); high-passing the
+extracted hh/sd one-shots (90 % of Tatuagem's "hh" one-shot is below 250 Hz: a kick; fixing it +0.003, VEM CÁ -0.003);
+opening the sampled lead low-pass (brightness slightly lower).
+
 **Several kick one-shots per track (2026-12-30, `drum_oneshots.cut_variants` / `assign_variants`, sample-instrument):** one
 `bd.wav` cannot be an 808 kick whose pitch and timbre change by section. Stage 4 writes `drums/bd_vN.wav` +
 `variants.json`: as many representative hits (medoids over band spectra) as there are while each still stands for >= 4

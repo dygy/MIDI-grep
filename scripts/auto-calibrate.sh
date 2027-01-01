@@ -149,7 +149,7 @@ render_one() {   # render_one STRU WAV LOG: the renderer's EXIT STATUS decides; 
 
 OPTIMIZE=0
 STEMS="" GEN_STEMS="" BASE="" INST="" BPM="136" KEY="" GENRE="brazilian_funk" GENRE_REF="" BARS="78"
-LEAD_FIT="${AC_LEAD_FIT:-1}"; LEAD_EVALS=10; LEAD_ARG=(); LSYN="${AC_LEAD_SYNTH:-$ROOT/scripts/python/lead_synth.py}"   # synth lead fit; see header
+LEAD_FIT="${AC_LEAD_FIT:-1}"; LEAD_EVALS=10; LEAD_ARG=(); BANK_ARG=(); LSYN="${AC_LEAD_SYNTH:-$ROOT/scripts/python/lead_synth.py}"   # synth lead fit; see header
 BSHAPE="stem"; SHAPE_PIN=0; SHAPE_TESTED=0; SHAPE_TRIAL="${AC_SHAPE_TRIAL:-1}"   # generator --bass-shape; see header
 MIXDYN=1; ENV_START=""; ITERS=""; START_GIVEN=0; SEED=""; WARM_SOURCE="cold" DUR="" BASS_SOUND="" LEAD_SOUND="" MODE="sample-instrument"
 WORK="${TMPDIR:-/tmp}/auto-calibrate.$$"
@@ -299,7 +299,7 @@ gen_piece() {
     --mode "$MODE" --bpm "$BPM" ${key_arg[@]+"${key_arg[@]}"} --genre "$GENRE" --num-bars "$BARS" \
     --drum-mode "$DRUM_MODE" \
     --bass-mult "$BM" --sub-gain "$SG" --sub-up "$SU" --cal-lead "$CL" --lead-lpf "$LLPF" \
-    --hat-gain "$HG" --master-gain "$MG" --kick-boom-scale "$KB" --drum-lpf "$DL" --lead-clip "$LC" --bass-lpf "$BL" --bass-shape "$BSHAPE" ${lh_arg[@]+"${lh_arg[@]}"} ${LEAD_ARG[@]+"${LEAD_ARG[@]}"} "$@" --out "$out" \
+    --hat-gain "$HG" --master-gain "$MG" --kick-boom-scale "$KB" --drum-lpf "$DL" --lead-clip "$LC" --bass-lpf "$BL" --bass-shape "$BSHAPE" ${lh_arg[@]+"${lh_arg[@]}"} ${LEAD_ARG[@]+"${LEAD_ARG[@]}"} ${BANK_ARG[@]+"${BANK_ARG[@]}"} "$@" --out "$out" \
     >"$sum" 2>"$log"
 }
 
@@ -633,6 +633,38 @@ PYL
     fi
   fi
   memcall record-best "${MEM_ARGS[@]}" --workdir "$WORK" --run-id "$RUN_ID" --tag "$BEST_REC_TAG" --tsv "$BEST_TSV" --best-env "$WORK/best.env.json" ${LEAD_FIT_JSON:+--lead-fit "$LEAD_FIT_JSON"}
+fi
+
+# ---- drum machine of the synth piece (scripts/python/drum_bank_trial.py) ------------------------------------------
+# BEST rendered once per other drum machine with a recorded kick (the kick is tuned against it); another machine is
+# kept only when it gains more than the calibration noise and the gate does not turn from PASS to FAIL. Every later
+# stage renders with the kept one. AC_DRUM_BANKS=off skips it.
+BANKT="${AC_DRUM_BANK_PY:-$ROOT/scripts/python/drum_bank_trial.py}"
+if [ "${AC_DRUM_BANKS:-on}" != off ] && [ "$MODE" = synth ] && [ "$RC" -eq 0 ] && [ -n "$best_tag" ] && [ -s "$WORK/best.strudel" ]; then
+  read -r BM SG CL LLPF HG MG BL LH SU KB DL LC <<<"$best_params"; KB="${KB:-0}"; DL="${DL:-0}"; LC="${LC:-0}"
+  bank_kept=()
+  bank_env=(); [ -s "$WORK/best.env.json" ] && bank_env=(--env-correction "$WORK/best.env.json")
+  for bank in $("$PY" "$BANKT" candidates --genre "$GENRE" 2>"$WORK/bank.log"); do
+    BANK_ARG=(--drum-bank "$bank"); KS="$WORK/bank_$bank"; KC="$KS.cmp.json"
+    if gen_piece "$KS.strudel" "$KS.gen.json" "$KS.gen.log" ${bank_env[@]+"${bank_env[@]}"} \
+       && render_one "$KS.strudel" "$KS.wav" "$KS.render.log" \
+       && "$PY" "$CMP" "$ORIG" "$KS.wav" -d "$SONG_S" -j ${CONTROL_ARG[@]+"${CONTROL_ARG[@]}"} > "$KC" 2>/dev/null; then
+      KGATE=$("$PY" "$GATE" --comparison "$KC" --genre "$GENRE_REF" --mode "$MODE" 2>/dev/null) || KGATE="n/a"
+      read -r KOVER KSECT < <("$PY" -c "import json;d=json.load(open('$KC'))['comparison'];print(round(d['overall_similarity'],4),round(d.get('section_aware_similarity',0),4))")
+      if "$PY" "$BANKT" better --best "$WORK/best.cmp.json" --cand "$KC" \
+         && ! { [[ "$best_gate" == *PASS* ]] && [[ "$KGATE" == *FAIL* ]]; }; then
+        echo "[bank] $bank: overall=$KOVER section_aware=$KSECT (was $best) -> new BEST"
+        cp "$KS.strudel" "$WORK/best.strudel"; cp "$KS.wav" "$WORK/best.wav"; cp "$KC" "$WORK/best.cmp.json"
+        best="$KOVER"; best_gate="$KGATE"; bank_kept=("${BANK_ARG[@]}")
+      else
+        echo "[bank] $bank: overall=$KOVER section_aware=$KSECT - not kept"
+      fi
+      rm -f "$KS.wav"
+    else
+      echo "[bank] $bank: generation, render or compare FAILED (see $KS.*.log)"
+    fi
+  done
+  BANK_ARG=(${bank_kept[@]+"${bank_kept[@]}"})
 fi
 
 # ---- per-bar level of the drums and the lead/chords (scripts/python/voice_dynamics.py) ----------------------------
