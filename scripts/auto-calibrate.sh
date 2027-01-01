@@ -272,7 +272,7 @@ fi
 # The short warm budget is conditional: kept only while cal1 reproduces what the source scored (calibrate_loop
 # effective_cap). Not with --iters (the caller's cap always wins) or an explicit/seed/cold start.
 PROMISE_ARG=()
-case "$WARM_SOURCE" in track|neighbour) [ -z "$ITERS_GIVEN" ] && [ -n "${WARM_PROMISE:-}" ] && [ "$WARM_PROMISE" != "-" ] \
+case "$WARM_SOURCE" in track|model|neighbour) [ -z "$ITERS_GIVEN" ] && [ -n "${WARM_PROMISE:-}" ] && [ "$WARM_PROMISE" != "-" ] \
   && PROMISE_ARG=(--promise "$WARM_PROMISE");; esac
 # Budget from history: a warm start earns calibrate_loop.WARM_ITERS, anything else the full MAX_ITERS; --iters N always wins.
 if [ -z "$ITERS_GIVEN" ]; then ITERS="$("$PY" "$LOOP" cap "$([ "$WARM_SOURCE" = explicit ] && echo cold || echo "$WARM_SOURCE")")" || exit 2; fi

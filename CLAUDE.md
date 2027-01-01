@@ -463,6 +463,16 @@ or the nearest track's) earns the short `WARM_ITERS` budget only while cal1 repr
 gate lifts the cap to `MAX_ITERS` (Sem Aliança synth: the cap stopped a moving search below the floor; 0.757 -> 0.7795). BibiBabydoll synth: a neighbour promised 0.762, cal1 scored 0.687, and 3 renders
 ended with sub_bass/bass +14.6 / -15.3 points off - most failing tracks start from a neighbour.
 
+**Feature-model warm start, synth (2027-01-01, `scripts/python/knob_model.py`):** a synth track without own history starts
+from the per-knob median of the best knobs of the 5 nearest same-genre tracks (bpm, band shares and centroid of the
+instrumental) instead of ONE neighbour's best; `sub_up` is predicted too, the other measured knobs start at 0. Source
+`model`: short budget and `promise` (median of the five) like a neighbour. Own history still wins; fewer than 5 recorded
+tracks, or `MIDIGREP_WARM_MODEL=0`, = the neighbour start. Measured on mac-b, 9 tracks, each left out of its own model,
+memory off in both arms, neighbour -> model: cal1 mean 0.7726 -> 0.8085, best 0.8287 -> 0.8523 (worst track -0.003),
+renders 6.2 -> 4.9; Tatuagem FAIL -> PASS. cal1 is not better on every track (SOLTEIRA 0.814 -> 0.735, best 0.826 ->
+0.854). Sample-instrument keeps the neighbour start: best +0.002, same renders, Enter -0.010. The mode choice was made on
+those same 9 tracks.
+
 **Lead/chord filter automation (2026-12-30, `scripts/python/fx_automation.py`):** per bar and stem it measures the 99 %
 occupied bandwidth (noise = how far two halves of a bar differ), free-decay T60 and onset autocorrelation
 (`.pipeline/fx_state.json`, keyed by stem hash, bpm, bars). Only the melodic bandwidth is played, and only OPENING: a bar
