@@ -404,6 +404,8 @@ Tatuagem 0.8794/0.9036 -> 0.8783/0.9033. A SMALL gain: every overall delta is wi
 0.005 only on Enter; melodic-solo mel corr and MERT (not in the score) rose on all nine, melodic-solo envelope corr fell
 on eight. Rejected: takes for the BASS too (Regime 0.9176/0.9092 with both, 0.9160/0.9050 bass only, vs 0.9211/0.9118);
 the manifest lists no bass takes. Not yet run through the calibration loop.
+Do not read solo-stem `mel_corr` as evidence on its own: on a mostly silent solo it moves with 1 LSB render noise (Sem's
+bass solo, no bass change, renders within 2 LSB of each other: 0.687 vs 0.777, envelope_corr identical).
 
 **Kick pitch chosen by spectrum match (2026-12-30, `drum_pitch._choose_by_match`, sample-instrument):** Sem Aliança no
 Dedo's render drums had chroma -0.05 against the stem in whole sections: the merge of hit readings into one "common pitch"
