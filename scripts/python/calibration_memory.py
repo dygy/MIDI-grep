@@ -6,9 +6,11 @@ Every calibration step, every run BEST and every promoted version is a row of ``
 
   warm-start   cal1's knobs (+ per-bar env correction) from
                (a) this track + mode's best recorded row (current code version first, else the newest recorded one),
-               (b) the nearest recorded track of the same genre and mode (distance below),
-               (c) nothing -> the caller's cold defaults.
-               Budget: ``calibrate_loop.iteration_cap`` (3 for a/b, MAX_ITERS otherwise).
+               (b) synth only, ``knob_model``: the median of the best knobs of the K nearest same-genre tracks by measured
+                   features (MIDIGREP_WARM_MODEL=0 turns it off; fewer than K recorded tracks -> (c)),
+               (c) the nearest recorded track of the same genre and mode (distance below),
+               (d) nothing -> the caller's cold defaults.
+               Budget: ``calibrate_loop.iteration_cap`` (3 for a/b/c, MAX_ITERS otherwise).
   responses    per-knob damping exponent = 1 / median observed elasticity d ln(band-share ratio) / d ln(knob),
                from recorded parent -> child step pairs; knobs with < MIN_PAIRS pairs are omitted (sqrt damping stays).
   record-*     writers. A failed write prints a loud WARNING and exits 0: memory must never break a run.
@@ -42,6 +44,7 @@ ROOT = HERE.parents[1]
 
 import calibrate_loop as CL  # noqa: E402
 import clickhouse_store as CS  # noqa: E402
+import knob_model as KM  # noqa: E402
 
 TABLE = "midi_grep.calibration_steps"
 KNOBS = ("bass_mult", "sub_gain", "cal_lead", "lead_lpf", "hat_gain", "master_gain", "bass_lpf", "lead_hpf", "sub_up",
@@ -322,9 +325,42 @@ def same_tempo(row_bpm, bpm) -> bool:
     return any(abs(a - b * r) <= tol for r in (1.0, 2.0, 0.5))
 
 
+def model_enabled() -> bool:
+    return os.environ.get("MIDIGREP_WARM_MODEL", "1") != "0"
+
+
+def centroid_of_audio(path: Path) -> float:
+    try:
+        import compare_audio as CA
+        y = CA.load_audio(str(path))
+        return CA.compute_spectral_features(y)["centroid_mean"] if y is not None else 0.0
+    except Exception as e:      # noqa: BLE001 - without it the model does not answer, the neighbour start does
+        warn(f"cannot measure the centroid of {path} ({type(e).__name__}); no feature model for this start")
+        return 0.0
+
+
+def model_start(by_track: dict[str, list[dict]], bpm: float, bands: dict | None, centroid: float, current_code: str) -> dict | None:
+    """knob_model over the recorded tracks: {'knobs', 'promise', 'tracks'}; None = too little data."""
+    feats, bests = {}, {}
+    for t, rows in by_track.items():
+        if "~trial" in t:                       # a trial is its own track again, not another recorded track
+            continue
+        p = _profile(rows)
+        centroid_t = next((r["centroid_orig"] for r in reversed(rows) if r.get("centroid_orig")), 0.0)
+        f = KM.features(p["bpm"], p["bands"], centroid_t)
+        if f:
+            feats[t], bests[t] = f, rank_best(pick_version_group(rows, current_code))
+    me = KM.features(bpm, bands, centroid)
+    if me is None or len(feats) < KM.K:
+        return None
+    near = KM.nearest(me, feats)
+    return {"knobs": KM.combine([bests[t] for t in near]),
+            "promise": statistics.median(float(bests[t]["overall"]) for t in near), "tracks": near}
+
+
 def warm_start(track_key: str, mode: str, genre: str, bpm: float, key: str, bars: int, *, orig_bands: dict | None = None,
-               stems: Path | None = None, current_code: str | None = None) -> dict:
-    """{'source': track|neighbour|cold, 'knobs': 'BM ...'|'', 'env': dict|None, 'detail': str, 'promise': the overall
+               stems: Path | None = None, current_code: str | None = None, centroid: float | None = None) -> dict:
+    """{'source': track|model|neighbour|cold, 'knobs': 'BM ...'|'', 'env': dict|None, 'detail': str, 'promise': the overall
     the source's best scored (a warm start keeps its short budget only while cal1 reproduces it, calibrate_loop)}."""
     cur = current_code or code_version()[0]
     own = [r for r in history(track_key, mode) if same_tempo(r.get("bpm"), bpm)]
@@ -348,6 +384,18 @@ def warm_start(track_key: str, mode: str, genre: str, bpm: float, key: str, bars
         by_track: dict[str, list[dict]] = {}
         for r in cands:
             by_track.setdefault(r["track_key"], []).append(r)
+        if mode in KM.MODES and model_enabled():
+            if centroid is None:
+                inst = stems / "instrumental.wav" if stems is not None else None
+                centroid = centroid_of_audio(inst) if inst is not None and inst.is_file() else 0.0
+            own_trials = track_key.split(" ~trial ")[0]
+            m = model_start({t: r for t, r in by_track.items() if t.split(" ~trial ")[0] != own_trials},
+                            bpm, orig_bands, centroid, cur)
+            if m:
+                return {"source": "model", "knobs": format_knobs(m["knobs"]), "env": None, "promise": m["promise"],
+                        "bass_shape": DEFAULT_SHAPE, "shape_tested": False,
+                        "detail": f"feature model over {len(by_track)} {genre}/{mode} tracks, nearest {len(m['tracks'])}: "
+                                  + ", ".join(f"'{t}'" for t in m["tracks"])}
         near = min(by_track, key=lambda t: (distance(me, _profile(by_track[t])), t))
         best = rank_best(pick_version_group(by_track[near], cur))
         knobs = parse_knobs(format_knobs(best))

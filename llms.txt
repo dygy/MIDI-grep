@@ -111,7 +111,7 @@ Go's job: stem separation, BPM/key/genre detection, caching, orchestration.
 - **`scripts/auto-calibrate.sh`** — runs the full generate→render(offline)→compare→calibrate
   loop, keeping the best render (BEST = gate-passing first, then largest minimum margin to the floors;
   `calibrate_loop.py`, noise = `calibration_noise`). Calibration memory in ClickHouse
-  (`calibration_memory.py`, `midi_grep.calibration_steps`: warm start, learned step sizes; `--no-memory`/`AC_MEM=off`);
+  (`calibration_memory.py`, `midi_grep.calibration_steps`: warm start (synth: `knob_model.py`, median of 5 nearest tracks), learned step sizes; `--no-memory`/`AC_MEM=off`);
   outputs are stamped with `calibration_memory.py code-version` and rerun when the code changes. After BEST it runs the loudness
   stage (`scripts/python/mix_dynamics.py`): the score is level-invariant, so one measured lever,
   `--master-gain`, is moved onto the instrumental's RMS in up to 3 render→measure rounds (the output

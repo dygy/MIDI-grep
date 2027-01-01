@@ -206,7 +206,8 @@ Editable pipeline: the track dir also holds `original.wav`, `instrumental.wav`, 
 - `midi_grep.runs` — every render attempt (track_hash, version, similarity_*, strudel_code, parameters, genre, bpm, key_type).
 - `midi_grep.knowledge` — learned param deltas (parameter_name, old/new, similarity_improvement, confidence, context).
 - `midi_grep.calibration_steps` — calibration memory of `auto-calibrate.sh` (`calibration_memory.py`): every step, run BEST
-  and promoted version; warm start (this track+mode, else the nearest same-genre track), learned per-knob damping;
+  and promoted version; warm start (this track+mode, else - synth only, `knob_model.py` - the per-knob median of the 5 nearest same-genre tracks by
+  features (`MIDIGREP_WARM_MODEL=0` off), else the nearest same-genre track), learned per-knob damping;
   `AC_MEM=off`/`--no-memory` disables; `MIDIGREP_CLICKHOUSE_DB` relocates the store.
 Local: `./bin/clickhouse local --path .clickhouse/db --query "..."`. Do NOT clear — it's learning data.
 

@@ -15,7 +15,7 @@ Rules (all comparisons use ``NOISE`` = eval/thresholds.yaml ``calibration_noise`
                 (the caller's ``--iters N`` replaces MAX_ITERS as the hard cap).
 
 Subcommands (stdout is machine-read by auto-calibrate.sh):
-  max-iters | patience | cap <track|neighbour|seed|cold>   (cap: the budget a warm start earns, WARM_ITERS)
+  max-iters | patience | cap <track|model|neighbour|seed|cold>   (cap: the budget a warm start earns, WARM_ITERS)
   select <iters.tsv>                      -> best tag
   next   <iters.tsv> --cap N              -> "STOP <reason>" | "CONTINUE <parent-tag> <alpha>"
   blend  --parent "<9|10 knobs>" --prop "<9|10 knobs>" --eff "<bass_lpf lead_hpf>" --alpha A -> the same count
@@ -48,7 +48,7 @@ MAX_ITERS = 8
 # as cal1 and needs only a verifying step plus one correction; the observed warm-vs-cold cost was 5-8 renders.
 # 3 = cal1 + the two steps PATIENCE needs to see (a full step and the shortened retry after a regression).
 WARM_ITERS = 3
-WARM_SOURCES = ("track", "neighbour")      # sources that earn the short budget; "seed" / "cold" run the full MAX_ITERS
+WARM_SOURCES = ("track", "model", "neighbour")      # sources that earn the short budget; "seed" / "cold" run the full MAX_ITERS
 FIELDS = ("tag", "overall", "margin", "gate_out", "params", "envused", "sa", "parent", "alpha", "shape")
 SHAPES = ("stem", "off")        # generate_dynamic_strudel.py --bass-shape; the first is the generator default (wins ties)
 
@@ -256,7 +256,7 @@ def main() -> int:
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("max-iters")
     sp.add_parser("patience")
-    c = sp.add_parser("cap"); c.add_argument("source", help="warm-start source: track | neighbour | seed | cold")
+    c = sp.add_parser("cap"); c.add_argument("source", help="warm-start source: track | model | neighbour | seed | cold")
     sp.add_parser("noise")
     s = sp.add_parser("select"); s.add_argument("tsv")
     x = sp.add_parser("next"); x.add_argument("tsv"); x.add_argument("--cap", type=int, required=True)
