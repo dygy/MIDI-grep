@@ -148,28 +148,33 @@ modes:
   # 2026-11-01 stem repair (stage 3c, the 808 Demucs filed under drums goes back to the bass the generator reads): all
   # eight rebuilt. Same rule -> floors unchanged (sample binding DBB v021 0.8711 / VAGABUNDO v074 0.8566, synth binding
   # DBB v022 0.8072/0.7943). previous: DBB v019 0.8700 / VAGABUNDO v072 0.8588, DBB v020 0.8094/0.7938.
+  # 2027-01-01 FRAME ACTIVITY (compare_audio: format silence gated, mel/chroma frames weighted by loudness): the score
+  # scale moved, and the pinned versions no longer existed in the cache (versions restarted after a clean-up), so the
+  # floors are re-derived from the newest piece of each reference track. Same rule -> sample 0.85/0.84 -> 0.88/0.87,
+  # synth 0.79/0.77 -> 0.80/0.79. Most of the rise is newer pieces, not the metric: the OLD code on these same pieces
+  # gives 0.87/0.87 and 0.80/0.79.
   sample_instrument:
     genres:
-      brazilian_funk: 0.85
+      brazilian_funk: 0.88
     section_aware:
-      brazilian_funk: 0.84
+      brazilian_funk: 0.87
     measured:
       brazilian_funk:
-        overall: 0.8711            # binding track: Dumb Blond Bitches v021; the other fields are from `run`
-        section_aware: 0.8566      # binding track: VAGABUNDO NÃO NAMORA v074
-        static: 0.9666
-        temporal: 0.7757
-        margin_over_chance: 0.2873
-        frequency_balance: 0.9692
+        overall: 0.8987            # binding track: VAGABUNDO NÃO NAMORA/v014; the other fields are from `run`
+        section_aware: 0.8907      # binding track: VAGABUNDO NÃO NAMORA/v014
+        static: 0.9594
+        temporal: 0.8381
+        margin_over_chance: 0.3208
+        frequency_balance: 0.9750
         tempo_similarity: 1.0000
-        run: "Dumb Blond Bitches/v021"
+        run: "VAGABUNDO NÃO NAMORA/v014"
         margin: 0.02
         editability: pass
         tracks:
-          - { run: "Regime CLT (Dj Brunin XM, Aurora Shukita)/v089", overall: 0.9093, section_aware: 0.9002, static: 0.9674, temporal: 0.8512, margin_over_chance: 0.3331 }
-          - { run: "VAGABUNDO NÃO NAMORA/v074", overall: 0.8793, section_aware: 0.8566, static: 0.9667, temporal: 0.7919, margin_over_chance: 0.3043 }
-          - { run: "Dumb Blond Bitches/v021", overall: 0.8711, section_aware: 0.8684, static: 0.9666, temporal: 0.7757, margin_over_chance: 0.2873 }
-          - { run: "Automotivo XM, Taka Taka Taka Tá (Dj Brunin XM/v019", overall: 0.9000, section_aware: 0.8968, static: 0.9423, temporal: 0.8577, margin_over_chance: 0.2661 }
+          - { run: "Regime CLT (Dj Brunin XM, Aurora Shukita)/v012", overall: 0.9297, section_aware: 0.9196, static: 0.9727, temporal: 0.8868, margin_over_chance: 0.3501 }
+          - { run: "VAGABUNDO NÃO NAMORA/v014", overall: 0.8987, section_aware: 0.8907, static: 0.9594, temporal: 0.8381, margin_over_chance: 0.3208 }
+          - { run: "Dumb Blond Bitches/v010", overall: 0.9133, section_aware: 0.9139, static: 0.9771, temporal: 0.8496, margin_over_chance: 0.3200 }
+          - { run: "Automotivo XM, Taka Taka Taka Tá (Dj Brunin XM/v014", overall: 0.9088, section_aware: 0.9031, static: 0.9479, temporal: 0.8698, margin_over_chance: 0.2664 }
     # 2026-10-10 history (static scale) - VAGABUNDO v002 fell short on section-aware (0.8721 < 0.90); fix #10 (per-bar
     # bass/lead/master correction from the comparison's section_windows) -> v004.
   synth:
@@ -177,25 +182,25 @@ modes:
     # 2026-10-28 (owner decision): VAGABUNDO v052 -> v055, the same synth piece from the fixed generator (no sample-loop
     # table); 0.8343 vs 0.8351 is within calibration noise, and the derivation rule gives 0.81 - the one recorded lowering.
     genres:
-      brazilian_funk: 0.79
+      brazilian_funk: 0.80
     section_aware:
-      brazilian_funk: 0.77
+      brazilian_funk: 0.79
     measured:
       brazilian_funk:
-        overall: 0.8072            # binding track: Dumb Blond Bitches v022; the other fields are from `run`
-        section_aware: 0.7943      # binding track: Dumb Blond Bitches v022
-        static: 0.9534
-        temporal: 0.6610
-        margin_over_chance: 0.2234
-        frequency_balance: 0.9831
+        overall: 0.8230            # binding track: Dumb Blond Bitches/v011; the other fields are from `run`
+        section_aware: 0.8071      # binding track: Dumb Blond Bitches/v011
+        static: 0.9560
+        temporal: 0.6899
+        margin_over_chance: 0.2297
+        frequency_balance: 0.9872
         tempo_similarity: 1.0000
-        run: "Dumb Blond Bitches/v022"
+        run: "Dumb Blond Bitches/v011"
         margin: 0.02
         editability: pass
         tracks:
-          - { run: "Regime CLT (Dj Brunin XM, Aurora Shukita)/v090", overall: 0.9136, section_aware: 0.9038, static: 0.9695, temporal: 0.8577, margin_over_chance: 0.3374 }
-          - { run: "VAGABUNDO NÃO NAMORA/v075", overall: 0.8432, section_aware: 0.8086, static: 0.9617, temporal: 0.7248, margin_over_chance: 0.2683 }
-          - { run: "Dumb Blond Bitches/v022", overall: 0.8072, section_aware: 0.7943, static: 0.9534, temporal: 0.6610, margin_over_chance: 0.2234 }
-          - { run: "Automotivo XM, Taka Taka Taka Tá (Dj Brunin XM/v020", overall: 0.8657, section_aware: 0.8417, static: 0.9699, temporal: 0.7616, margin_over_chance: 0.2318 }
+          - { run: "Regime CLT (Dj Brunin XM, Aurora Shukita)/v013", overall: 0.9314, section_aware: 0.9154, static: 0.9792, temporal: 0.8837, margin_over_chance: 0.3518 }
+          - { run: "VAGABUNDO NÃO NAMORA/v015", overall: 0.8748, section_aware: 0.8432, static: 0.9722, temporal: 0.7774, margin_over_chance: 0.2969 }
+          - { run: "Dumb Blond Bitches/v011", overall: 0.8230, section_aware: 0.8071, static: 0.9560, temporal: 0.6899, margin_over_chance: 0.2297 }
+          - { run: "Automotivo XM, Taka Taka Taka Tá (Dj Brunin XM/v015", overall: 0.8909, section_aware: 0.8682, static: 0.9669, temporal: 0.8149, margin_over_chance: 0.2484 }
     # 2026-10-10 history (static scale) - VAGABUNDO v003 (sample-instrument knobs on synth) 0.7209 / 0.7520, worst band 30.07%;
     # fix #11 (own synth calibration pass) -> v007.

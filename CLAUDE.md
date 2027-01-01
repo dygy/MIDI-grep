@@ -129,11 +129,11 @@ The `docs-freshness` hook reminds you once per session when a pipeline file chan
    - AI analyzes differences and generates new parameters
    - Store learnings in ClickHouse for future tracks
 
-**Current state (2026-11-01; source of truth `eval/thresholds.yaml` `modes:` + `eval/datasets/reference_tracks.yaml`):**
+**Current state (2027-01-01; source of truth `eval/thresholds.yaml` `modes:` + `eval/datasets/reference_tracks.yaml`):**
 four brazilian_funk reference tracks (Regime CLT, VAGABUNDO NÃO NAMORA, Dumb Blond Bitches, Automotivo XM), each built in
 both modes on the seeded offline renderer, scored against `instrumental.wav` with a different-song `--control`. Floors =
-round(min over the tracks − 0.02, 2): sample-instrument **0.85 / 0.84** (binding: Dumb Blond Bitches v021 overall 0.8711,
-VAGABUNDO v074 section-aware 0.8566), synth **0.79 / 0.77** (binding: Dumb Blond Bitches v022, 0.8072 / 0.7943). Quote
+round(min over the tracks − 0.02, 2): sample-instrument **0.88 / 0.87** (binding: VAGABUNDO v014, 0.8987 / 0.8907),
+synth **0.80 / 0.79** (binding: Dumb Blond Bitches v011, 0.8230 / 0.8071). Quote
 numbers from those files, never from memory.
 
 **History — the lessons that still bind (details: `git log`, `context/fix-log-*.md`, the comments in `thresholds.yaml`):**
@@ -253,6 +253,15 @@ its double kicks (`bd ~ bd ~`, 22 of 300 steps, which the one-beat HPSS reads as
 bass components averaged the silence around them. Muting that bass voice gains only +0.003 / +0.004 (synth +0.001), so the
 generator is unchanged. Measured and rejected: one held f0 note (sample or sine) in the moved steps (<= +0.004 / +0.005);
 no stage-3c view (-0.010: the drum gain envelope then counts a double kick twice, in the pattern and in the step RMS).
+
+**Frame activity (2027-01-01, `compare_audio.gate_format_silence`, `compute_temporal_frames`):** a render frame that
+was digitally silent was skipped by mel/chroma correlation, the same frame with 1-LSB noise counted at ~-0.08 (Enter bass
+mel_corr 0.54 vs 0.96, false REDs), and dither also moved the centroid (brightness). Now: (1) `load_audio` makes every
+analysis frame with RMS <= 1 LSB of 16-bit (the renders' format) digital silence; (2) frame-wise mel/chroma: silent on
+both sides = nothing, on one side = 0; (3) frames are weighted by the loudness of the louder side in sones (x2 per +10 dB,
+ISO 532). (3) is needed: a Demucs stem holds residue at ~-75 dBFS, above 1 LSB, and with the silence rule alone Enter bass
+stayed at 0.57 (0.855 weighted). Scores on old and new code are not comparable (overall +0.002..+0.02 on 18 pieces).
+Tests: `tests/test_temporal_activity.py`.
 
 **Loudness stage (2026-10-20, `scripts/python/mix_dynamics.py`, run by `auto-calibrate.sh` after BEST):** the score is
 level-invariant (`compare_audio.rms_normalize`), so renders sat 6-13 dB under the mastered instrumental with crest

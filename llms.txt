@@ -65,7 +65,7 @@ Go's job: stem separation, BPM/key/genre detection, caching, orchestration.
 - **`scripts/python/compare_audio.py`** — similarity via **MAE** on frequency bands (NOT cosine —
   cosine hid 20%+ band errors). Since 2026-10-18 overall = 0.5 × static (Freq 40%, MFCC 20%, Energy 15%,
   Brightness 15%, Tempo/Chroma 5%, time-averaged) + 0.5 × temporal (aligned frame-wise chroma/mel corr,
-  onset F1 ±50 ms, envelope corr); `--control` = a different same-genre song the render must beat by 0.02.
+  onset F1 ±50 ms, envelope corr; frames weighted by loudness, <= 1 LSB of 16-bit = silence, one-sided silence scores 0); `--control` = a different same-genre song the render must beat by 0.02.
   The old time-averaged score scored a different song 0.876 vs our 0.932 — pre-2026-10-18 numbers are old-scale.
   Reference-side features are cached (`compare_cache.py`, `.cache/compare-features/`, `MIDIGREP_COMPARE_CACHE=0` bypasses).
   Gate: `eval/gate.py --mode`; floors + the four reference tracks: `eval/thresholds.yaml` `modes:`, `eval/datasets/reference_tracks.yaml`.

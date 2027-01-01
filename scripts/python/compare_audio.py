@@ -88,11 +88,29 @@ def log(msg):
     else:
         print(msg)
 
+# 1 LSB of a 16-bit file, the format renders are written in: a frame whose RMS is within it cannot be told from
+# digital silence by the format, and is made digital silence before anything measures it.
+PCM16_LSB = 1.0 / 32768
+
+
+def gate_format_silence(y, frame=2048, hop=512):
+    """Zero every sample covered by a centred analysis frame (librosa's default size) whose RMS <= PCM16_LSB.
+    Dither or rounding residue then measures exactly as the digital silence it sounds like."""
+    if y is None or len(y) == 0:
+        return y
+    rms = librosa.feature.rms(y=y, frame_length=frame, hop_length=hop)[0]
+    centres = np.flatnonzero(rms <= PCM16_LSB) * hop
+    edges = np.zeros(len(y) + 1, dtype=np.int64)
+    np.add.at(edges, np.clip(centres - frame // 2, 0, len(y)), 1)
+    np.add.at(edges, np.clip(centres + frame // 2, 0, len(y)), -1)
+    return np.where(np.cumsum(edges[:-1]) > 0, 0, y).astype(y.dtype)
+
+
 def load_audio(path, sr=22050, duration=None):
     """Load audio file and return mono signal."""
     try:
         y, _ = librosa.load(path, sr=sr, mono=True, duration=duration)
-        return y
+        return gate_format_silence(y)
     except Exception as e:
         print(f"Error loading {path}: {e}", file=sys.stderr)
         return None
@@ -364,6 +382,11 @@ TEMPORAL_COMPONENTS = ('chroma_corr', 'mel_corr', 'onset_f1', 'envelope_corr')
 STATIC_SHARE = 0.5
 TEMPORAL_ONSET_TOL_S = 0.05   # MIREX onset-evaluation tolerance window (+/-50 ms)
 TEMPORAL_N_MELS = 64
+# Which frames count in the frame-wise chroma / log-mel correlations, and for how much. A frame silent on both
+# sides (`gate_format_silence`) counts for nothing; silent on one side only it scores 0. The weight is the loudness of
+# the louder of the two frames in sones, which double per +10 dB (ISO 532): separator residue ~60 dB under a stem's
+# playing level is no silence to the format, but weighs ~1/70 of a played frame.
+SONE_EXPONENT = 20 * np.log10(2) / 10   # loudness ~ amplitude ** this
 
 
 def _shifted_pair(a, b, lag):
@@ -569,21 +592,22 @@ def _slice_chroma(chroma, lag_frames, n_samples, hop):
 
 
 def _framewise_corr_per_frame(A, B):
-    """Pearson correlation across feature bins for each frame of A and B (bins x frames).
-    Returns (corr per frame, mask of frames where both have non-zero variance across bins)."""
+    """Pearson correlation across feature bins for each frame of A and B (bins x frames); 0 where either
+    side is flat across bins (no shape to share)."""
     n = min(A.shape[1], B.shape[1])
     A = A[:, :n] - A[:, :n].mean(axis=0)
     B = B[:, :n] - B[:, :n].mean(axis=0)
     na = np.linalg.norm(A, axis=0)
     nb = np.linalg.norm(B, axis=0)
-    active = (na > 0) & (nb > 0)
+    shaped = (na > 0) & (nb > 0)
     corr = np.zeros(n)
-    corr[active] = (A[:, active] * B[:, active]).sum(axis=0) / (na[active] * nb[active])
-    return corr, active
+    corr[shaped] = (A[:, shaped] * B[:, shaped]).sum(axis=0) / (na[shaped] * nb[shaped])
+    return corr
 
 
-def _mean_active(corr, active):
-    return float(corr[active].mean()) if active.any() else 0.0
+def _weighted_mean(values, weights):
+    total = float(np.sum(weights))
+    return float(np.sum(values * weights) / total) if total > 0 else 0.0
 
 
 def _pearson(x, y):
@@ -615,9 +639,9 @@ def onset_f_measure(ref, est, tol=TEMPORAL_ONSET_TOL_S):
 
 
 def compute_temporal_frames(orig, rend, sr=22050, hop=TEMPORAL_HOP, chroma=None):
-    """Frame-level arrays on ALIGNED equal-length signals, reusable for whole-file and
-    per-window scoring: per-frame chroma/mel Pearson (+ activity masks), both RMS envelopes,
-    and both onset time lists."""
+    """Frame-level arrays on ALIGNED equal-length signals (as `load_audio` gates them), reusable for whole-file
+    and per-window scoring: per-frame chroma/mel Pearson and their shared weight, both RMS envelopes, and both
+    onset time lists."""
     if chroma is not None:   # precomputed by the aligner and sliced to the aligned span
         ca, cb = chroma
     else:
@@ -625,13 +649,17 @@ def compute_temporal_frames(orig, rend, sr=22050, hop=TEMPORAL_HOP, chroma=None)
         cb = librosa.feature.chroma_cqt(y=rend, sr=sr, hop_length=hop)
     ma = librosa.power_to_db(librosa.feature.melspectrogram(y=orig, sr=sr, hop_length=hop, n_mels=TEMPORAL_N_MELS))
     mb = librosa.power_to_db(librosa.feature.melspectrogram(y=rend, sr=sr, hop_length=hop, n_mels=TEMPORAL_N_MELS))
-    chroma_c, chroma_act = _framewise_corr_per_frame(ca, cb)
-    mel_c, mel_act = _framewise_corr_per_frame(ma, mb)
+    env_o = librosa.feature.rms(y=orig, hop_length=hop)[0]
+    env_r = librosa.feature.rms(y=rend, hop_length=hop)[0]
+    chroma_c, mel_c = _framewise_corr_per_frame(ca, cb), _framewise_corr_per_frame(ma, mb)
+    n = min(len(chroma_c), len(mel_c), len(env_o), len(env_r))
+    plays_o, plays_r = env_o[:n] > 0, env_r[:n] > 0
+    loudness = np.maximum(env_o[:n], env_r[:n]).astype(float) ** SONE_EXPONENT   # 0 when both are silent
     return {
-        'chroma_c': chroma_c, 'chroma_act': chroma_act,
-        'mel_c': mel_c, 'mel_act': mel_act,
-        'env_o': librosa.feature.rms(y=orig, hop_length=hop)[0],
-        'env_r': librosa.feature.rms(y=rend, hop_length=hop)[0],
+        'chroma_c': np.where(plays_o & plays_r, chroma_c[:n], 0.0),
+        'mel_c': np.where(plays_o & plays_r, mel_c[:n], 0.0),
+        'weight': loudness,
+        'env_o': env_o, 'env_r': env_r,
         'on_o': librosa.onset.onset_detect(y=orig, sr=sr, hop_length=hop, units='time'),
         'on_r': librosa.onset.onset_detect(y=rend, sr=sr, hop_length=hop, units='time'),
         'sr': sr, 'hop': hop,
@@ -651,8 +679,8 @@ def temporal_components(fr, t0=None, t1=None):
         on_r = fr['on_r'][(fr['on_r'] >= t0) & (fr['on_r'] < t1)]
     sl = slice(f0, f1)
     comps = {   # keys = TEMPORAL_COMPONENTS
-        'chroma_corr': _mean_active(fr['chroma_c'][sl], fr['chroma_act'][sl]),
-        'mel_corr': _mean_active(fr['mel_c'][sl], fr['mel_act'][sl]),
+        'chroma_corr': _weighted_mean(fr['chroma_c'][sl], fr['weight'][sl]),
+        'mel_corr': _weighted_mean(fr['mel_c'][sl], fr['weight'][sl]),
         'onset_f1': onset_f_measure(on_o, on_r),
         'envelope_corr': _pearson(fr['env_o'][sl], fr['env_r'][sl]),
     }

@@ -234,7 +234,9 @@ stage 11 on every promoted piece, after all renders (the Ollama and diffusion mo
   frequency bands, not cosine (cosine hid 20%+ band errors). Since 2026-10-18 `overall_similarity` =
   0.5 × `static_similarity` (time-averaged: Frequency Balance **40%**, MFCC 20%, Energy 15%, Brightness
   15%, Tempo 5%, Chroma 5%; penalty if any band is >15% off) + 0.5 × `temporal_similarity` (render aligned
-  within one bar; frame-wise chroma/log-mel correlation, onset F1 ±50 ms, RMS-envelope correlation).
+  within one bar; frame-wise chroma/log-mel correlation, onset F1 ±50 ms, RMS-envelope correlation). Frames are
+  weighted by the loudness of the louder side; RMS <= 1 LSB of 16-bit is digital silence (`load_audio`), scores 0 on
+  one side only and nothing on both.
   `--control` scores a different same-genre song → `margin_over_chance`, gated at 0.02.
   Also emits `section_aware_similarity` (per window: 0.5 × static [MFCC 40% / bands 35% / energy 25%] +
   0.5 × temporal) and
@@ -248,7 +250,7 @@ stage 11 on every promoted piece, after all renders (the Ollama and diffusion mo
     `evaluate_comparison()` → `GateResult(passed, genre, similarity, floor, …)`; CLI
     `python eval/gate.py comparison.json --genre <g>`.
   - Per-mode floors (`modes:`, checked before the genre-wide tables, on the current 50/50 scale): sample-instrument
-    brazilian_funk 0.85 / 0.84 section-aware, synth 0.79 / 0.77; `min_margin_over_chance: 0.02`,
+    brazilian_funk 0.88 / 0.87 section-aware, synth 0.80 / 0.79; `min_margin_over_chance: 0.02`,
     `calibration_noise: 0.005`. The genre-wide tables above are on the old static scale and are compared with
     `static_similarity`.
   - `eval/datasets/reference_tracks.yaml` — four brazilian_funk tracks (Regime CLT, VAGABUNDO NÃO NAMORA, Dumb Blond
