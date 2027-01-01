@@ -248,6 +248,12 @@ stopped SOLTEIRA synth with lead-lpf 3500 and brightness 0.57); a regressing one
 The stage-3c view links the track's other stems RELATIVELY (`stem_repair.py`): an absolute link dangled on the second
 Mac and the lead was generated without its melodic measurements (cal1 0.787 instead of 0.829).
 
+**Tatuagem's bass REDs were a scoring artefact (2027-01-01):** it has no bass part (bass.wav -60 dB); stage 3c moves only
+its double kicks (`bd ~ bd ~`, 22 of 300 steps, which the one-beat HPSS reads as sustained) into the view's bass, and six
+bass components averaged the silence around them. Muting that bass voice gains only +0.003 / +0.004 (synth +0.001), so the
+generator is unchanged. Measured and rejected: one held f0 note (sample or sine) in the moved steps (<= +0.004 / +0.005);
+no stage-3c view (-0.010: the drum gain envelope then counts a double kick twice, in the pattern and in the step RMS).
+
 **Loudness stage (2026-10-20, `scripts/python/mix_dynamics.py`, run by `auto-calibrate.sh` after BEST):** the score is
 level-invariant (`compare_audio.rms_normalize`), so renders sat 6-13 dB under the mastered instrumental with crest
 17-18 dB vs ~10 and nobody saw it. One measured lever moves it: `--master-gain` onto the instrumental's RMS (up to 3
@@ -296,7 +302,9 @@ committed, rewritten by `diagnose.py record-refs <vNNN>...` whenever the referen
 reference by more than `calibration_noise` is RED, ranked by its cost in the overall score (`compare_audio.STATIC_WEIGHTS` /
 `TEMPORAL_COMPONENTS` / `STATIC_SHARE`). The tempo stamp is cross-checked against the original's and the render's measured
 tempo (one tempogram bin, x1/x2/x0.5) and its confidence against the references' lowest. Worst sections name the component
-that drags them. Writes `vNNN/diagnosis.json`; the summary carries `runs[].diagnosis` and `red_flags`; no audio is loaded.
+that drags them. Writes `vNNN/diagnosis.json`; the summary carries `runs[].diagnosis` and `red_flags`. Audio is read only to
+skip stems that are not a part of the song (`absent_stems`: whole-file RMS under the gate's `silence` fraction of the
+loudest stem, or - 2027-01-01 - fewer than that fraction of the beats reaching it).
 `diagnose.py table <summary.json>...` prints a batch with its flags - report batches from it. Per-stem metrics are judged against the
 original each render stem was compared with: when stage 3c made a view, stage 10 compares the render's bass/drums with the
 VIEW's stems (`report --stems-view`, recorded in `vNNN/stem_sources.json`, track-relative) - before, BibiBabydoll's render
