@@ -29,7 +29,7 @@ import tempfile
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
-_FORMAT = 1   # bump when the entry layout changes
+_FORMAT = 2   # bump when the entry layout changes (or the scores: 2 = frame activity and loudness weight)
 
 
 def enabled() -> bool:

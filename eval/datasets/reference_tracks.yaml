@@ -21,17 +21,17 @@ tracks:
     genre: brazilian_funk
     mode: sample-instrument
     cache_key: "Regime CLT (Dj Brunin XM, Aurora Shukita)"
-    version: v089
-    expected: pass               # rebuilt with the stem repair 2026-11-01 (was v087); rebuilt on main ef309ee 2026-10-31 (was v077, deleted from the cache); deterministic renderer 2026-10-29 (was v069)
+    version: v012
+    expected: pass               # re-measured 2027-01-01 (frame activity; was v089, deleted from the cache). rebuilt with the stem repair 2026-11-01 (was v087); rebuilt on main ef309ee 2026-10-31 (was v077, deleted from the cache); deterministic renderer 2026-10-29 (was v069)
     # offline renderer, no vocal voice, scored vs instrumental.wav. previous: v057 0.8181 / 0.8043, v031 0.7794 / 0.7744
-    measured: { overall: 0.9093, section_aware: 0.9002, static: 0.9674, temporal: 0.8512, margin_over_chance: 0.3331 }
+    measured: { overall: 0.9297, section_aware: 0.9196, static: 0.9727, temporal: 0.8868, margin_over_chance: 0.3501 }
   - name: "Regime CLT (Dj Brunin XM, Aurora Shukita) — synth mode"
     genre: brazilian_funk
     mode: synth
     cache_key: "Regime CLT (Dj Brunin XM, Aurora Shukita)"
-    version: v090
-    expected: pass               # rebuilt with the stem repair 2026-11-01 (was v088); rebuilt on main ef309ee 2026-10-31 (was v078, deleted from the cache); deterministic renderer 2026-10-29 (was v070); previous: v058 0.8823 / 0.8698; v032 0.7479 / 0.7361 (v027, BlackHole, failed the chance margin: history only). v056 (0.8803 / 0.8741) scored lower.
-    measured: { overall: 0.9136, section_aware: 0.9038, static: 0.9695, temporal: 0.8577, margin_over_chance: 0.3374 }
+    version: v013
+    expected: pass               # re-measured 2027-01-01 (frame activity; was v090, deleted from the cache). rebuilt with the stem repair 2026-11-01 (was v088); rebuilt on main ef309ee 2026-10-31 (was v078, deleted from the cache); deterministic renderer 2026-10-29 (was v070); previous: v058 0.8823 / 0.8698; v032 0.7479 / 0.7361 (v027, BlackHole, failed the chance margin: history only). v056 (0.8803 / 0.8741) scored lower.
+    measured: { overall: 0.9314, section_aware: 0.9154, static: 0.9792, temporal: 0.8837, margin_over_chance: 0.3518 }
   # - name: "Caravan Palace - Lone Digger"
   #   genre: electro_swing
   #   cache_key: "Caravan Palace - Lone Digger (Official MV)"
@@ -44,41 +44,41 @@ tracks:
     genre: brazilian_funk
     mode: sample-instrument
     cache_key: "VAGABUNDO NÃO NAMORA"
-    version: v074
-    expected: pass               # rebuilt with the stem repair 2026-11-01 (was v072); rebuilt on main ef309ee 2026-10-31 (was v060, deleted from the cache); deterministic renderer 2026-10-29 (was v051); offline renderer, no vocal voice, scored vs instrumental.wav. previous: v036 0.8195 / 0.7886, v013 0.7170 / 0.7073
-    measured: { overall: 0.8793, section_aware: 0.8566, static: 0.9667, temporal: 0.7919, margin_over_chance: 0.3043 }
+    version: v014
+    expected: pass               # re-measured 2027-01-01 (frame activity; was v074, deleted from the cache). rebuilt with the stem repair 2026-11-01 (was v072); rebuilt on main ef309ee 2026-10-31 (was v060, deleted from the cache); deterministic renderer 2026-10-29 (was v051); offline renderer, no vocal voice, scored vs instrumental.wav. previous: v036 0.8195 / 0.7886, v013 0.7170 / 0.7073
+    measured: { overall: 0.8987, section_aware: 0.8907, static: 0.9594, temporal: 0.8381, margin_over_chance: 0.3208 }
   - name: "VAGABUNDO NÃO NAMORA (Christopher Luz) — synth mode"
     genre: brazilian_funk
     mode: synth
     cache_key: "VAGABUNDO NÃO NAMORA"
-    version: v075
-    expected: pass               # rebuilt with the stem repair 2026-11-01 (was v073); rebuilt on main ef309ee 2026-10-31 (was v061, deleted from the cache); deterministic renderer 2026-10-29 (was v055); the synth piece from the fixed generator (no sample-loop table). previous: v052 0.8351 / 0.7989, v035 0.8069 / 0.7645, v014 0.7240 / 0.7007.
-    measured: { overall: 0.8432, section_aware: 0.8086, static: 0.9617, temporal: 0.7248, margin_over_chance: 0.2683 }
+    version: v015
+    expected: pass               # re-measured 2027-01-01 (frame activity; was v075, deleted from the cache). rebuilt with the stem repair 2026-11-01 (was v073); rebuilt on main ef309ee 2026-10-31 (was v061, deleted from the cache); deterministic renderer 2026-10-29 (was v055); the synth piece from the fixed generator (no sample-loop table). previous: v052 0.8351 / 0.7989, v035 0.8069 / 0.7645, v014 0.7240 / 0.7007.
+    measured: { overall: 0.8748, section_aware: 0.8432, static: 0.9722, temporal: 0.7774, margin_over_chance: 0.2969 }
   - name: "Dumb Blond Bitches (Barbit)"
     genre: brazilian_funk
     mode: sample-instrument
     cache_key: "Dumb Blond Bitches"
-    version: v021
-    expected: pass               # rebuilt with the stem repair 2026-11-01 (was v019); rebuilt on main ef309ee 2026-10-31 (was v010, deleted from the cache); deterministic renderer 2026-10-29 (was v008); added 2026-10-28; before the PR #24 drum fixes v006 0.7514 / 0.7405 FAILED (drums stem 0.386)
-    measured: { overall: 0.8711, section_aware: 0.8684, static: 0.9666, temporal: 0.7757, margin_over_chance: 0.2873 }
+    version: v010
+    expected: pass               # re-measured 2027-01-01 (frame activity; was v021, deleted from the cache). rebuilt with the stem repair 2026-11-01 (was v019); rebuilt on main ef309ee 2026-10-31 (was v010, deleted from the cache); deterministic renderer 2026-10-29 (was v008); added 2026-10-28; before the PR #24 drum fixes v006 0.7514 / 0.7405 FAILED (drums stem 0.386)
+    measured: { overall: 0.9133, section_aware: 0.9139, static: 0.9771, temporal: 0.8496, margin_over_chance: 0.3200 }
   - name: "Dumb Blond Bitches (Barbit) — synth mode"
     genre: brazilian_funk
     mode: synth
     cache_key: "Dumb Blond Bitches"
-    version: v022
-    expected: pass               # rebuilt with the stem repair 2026-11-01 (was v020); rebuilt on main ef309ee 2026-10-31 (was v011, deleted from the cache); deterministic renderer 2026-10-29 (was v009); added 2026-10-28; binding synth track
-    measured: { overall: 0.8072, section_aware: 0.7943, static: 0.9534, temporal: 0.6610, margin_over_chance: 0.2234 }
+    version: v011
+    expected: pass               # re-measured 2027-01-01 (frame activity; was v022, deleted from the cache). rebuilt with the stem repair 2026-11-01 (was v020); rebuilt on main ef309ee 2026-10-31 (was v011, deleted from the cache); deterministic renderer 2026-10-29 (was v009); added 2026-10-28; binding synth track
+    measured: { overall: 0.8230, section_aware: 0.8071, static: 0.9560, temporal: 0.6899, margin_over_chance: 0.2297 }
   - name: "Automotivo XM, Taka Taka Taka Tá (Dj Brunin XM)"
     genre: brazilian_funk
     mode: sample-instrument
     cache_key: "Automotivo XM, Taka Taka Taka Tá (Dj Brunin XM"
-    version: v019
-    expected: pass               # rebuilt with the stem repair 2026-11-01 (was v017); rebuilt on main ef309ee 2026-10-31 (was v006, deleted from the cache); deterministic renderer 2026-10-29 (was v004); added 2026-10-28 (cache key = the extractor's truncated source title)
-    measured: { overall: 0.9000, section_aware: 0.8968, static: 0.9423, temporal: 0.8577, margin_over_chance: 0.2661 }
+    version: v014
+    expected: pass               # re-measured 2027-01-01 (frame activity; was v019, deleted from the cache). rebuilt with the stem repair 2026-11-01 (was v017); rebuilt on main ef309ee 2026-10-31 (was v006, deleted from the cache); deterministic renderer 2026-10-29 (was v004); added 2026-10-28 (cache key = the extractor's truncated source title)
+    measured: { overall: 0.9088, section_aware: 0.9031, static: 0.9479, temporal: 0.8698, margin_over_chance: 0.2664 }
   - name: "Automotivo XM, Taka Taka Taka Tá (Dj Brunin XM) — synth mode"
     genre: brazilian_funk
     mode: synth
     cache_key: "Automotivo XM, Taka Taka Taka Tá (Dj Brunin XM"
-    version: v020
-    expected: pass               # rebuilt with the stem repair 2026-11-01 (was v018); rebuilt on main ef309ee 2026-10-31 (was v007, deleted from the cache); deterministic renderer 2026-10-29 (was v005); added 2026-10-28
-    measured: { overall: 0.8657, section_aware: 0.8417, static: 0.9699, temporal: 0.7616, margin_over_chance: 0.2318 }
+    version: v015
+    expected: pass               # re-measured 2027-01-01 (frame activity; was v020, deleted from the cache). rebuilt with the stem repair 2026-11-01 (was v018); rebuilt on main ef309ee 2026-10-31 (was v007, deleted from the cache); deterministic renderer 2026-10-29 (was v005); added 2026-10-28
+    measured: { overall: 0.8909, section_aware: 0.8682, static: 0.9669, temporal: 0.8149, margin_over_chance: 0.2484 }
