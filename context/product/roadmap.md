@@ -621,6 +621,7 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #89) Diagnosis skips a stem that sounds in under the gate's silence fraction of the beats: Tatuagem REDs 10 -> 4 / 12 -> 4, scores unchanged.**
 - [x] **(PR #90) Frame activity independent of 1-LSB noise, loudness-weighted mel/chroma; floors re-derived (owner approved): sample-instrument 0.88/0.87, synth 0.80/0.79.**
 - [x] **(PR #92) Bass grains lose a previous note's head, kick variants end at foreign hits: SOLTEIRA sample-instrument 0.879/0.884 -> 0.884/0.891 (PASS, single render), Regime section +0.006; synth byte-identical.**
+- [x] **(PR #94) Per-note bass detune measured on the stem (`bassTune`, within a semitone): VEM CÁ sample-instrument 0.876/0.888 -> 0.882/0.894 (PASS, single render), synth +0.008; VAGABUNDO synth +0.008; others within noise.**
 ### Open
 
 - [ ] **Per-voice grid phase for the lead.** The drums already quantise on their measured beat phase; the lead needs the
