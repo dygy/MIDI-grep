@@ -408,6 +408,16 @@ Bitches, 0.39 -> 0.94, but the mix score does not move or falls, with the lead l
 extracted hh/sd one-shots (90 % of Tatuagem's "hh" one-shot is below 250 Hz: a kick; fixing it +0.003, VEM CÁ -0.003);
 opening the sampled lead low-pass (brightness slightly lower).
 
+**Wrong-note bass heads and foreign hits in kick variants (2027-01-02):** (1) a bass grain whose transcribed onset led the
+stem's pitch change began with the previous note (SOLTEIRA a1: 0.15 s of F1, struck on every a1);
+`pitched_grains.foreign_head_s` cuts a STEADY other pitch off the head, bass only (on a polyphonic lead pyin follows one
+voice, then another: Regime -0.006). (2) A `bd` variant ran to the next KICK and replayed the hats/claps in between;
+`drum_oneshots` now ends it at the next hit of another class after the hit's own body. Both, single renders at best knobs
+(overall / section-aware), sample-instrument: SOLTEIRA 0.879/0.884 -> 0.884/0.891, Regime 0.929/0.920 -> 0.934/0.926,
+VAGABUNDO, Dumb, Taka, VEM CÁ, Sem within noise; synth pieces byte-identical. SOLTEIRA gains a brightness RED (0.801).
+Measured and rejected: sustain loops cut to whole periods of the sample (VAGABUNDO -0.0024), retuning samples to the
+measured pitch (envelope fell), no loops (-0.029).
+
 **Several kick one-shots per track (2026-12-30, `drum_oneshots.cut_variants` / `assign_variants`, sample-instrument):** one
 `bd.wav` cannot be an 808 kick whose pitch and timbre change by section. Stage 4 writes `drums/bd_vN.wav` +
 `variants.json`: as many representative hits (medoids over band spectra) as there are while each still stands for >= 4

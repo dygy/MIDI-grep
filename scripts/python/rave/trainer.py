@@ -302,7 +302,8 @@ class GranularTrainer:
             print(f"note-aligned grains from {len(notes)} transcribed notes; search {fmin:.1f}-{fmax:.1f} Hz; "
                   f"target length P75 = {target:.3f}s")
             ring = pg.StemRing(y, sr)
-            grains = pg.extract_note_grains(y, sr, notes, fmin, fmax, ring=ring)
+            grains = pg.extract_note_grains(y, sr, notes, fmin, fmax, ring=ring,
+                                            monophonic=model_name.rsplit("_", 1)[-1] == "bass")   # <slug>_<role>
             target = pg.ring_target_length(grains, target)
             # the stem's own sounding level: a grain cut where the stem does not sound (a transcription ghost) is silent
             floor_rms = ring.ev.level
