@@ -35,7 +35,7 @@ def _array(code: str, name: str) -> list[str]:
 @regime
 def test_notes_without_a_stem_attack_are_a_separate_loop_entered_voice(tmp_path, monkeypatch):
     monkeypatch.setitem(PIECES["regime"], "sound", REGIME_SOUND)
-    code, summary = _generate(tmp_path)
+    code, summary = _generate(tmp_path, "--bass-tune", "off")   # the voices' shape; tuning: test_bass_tune
     legato = _array(code, "bassLegato")
     struck = _array(code, "bass")
     assert legato, "the stem has pitch changes without a re-attack: they must be written as bassLegato"

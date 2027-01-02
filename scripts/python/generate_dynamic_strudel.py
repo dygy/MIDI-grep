@@ -901,6 +901,9 @@ def main() -> int:
                     help="stem=BASS note shape measured from bass.wav (bass_shape.py): held notes (c2@3) instead of 1-step "
                          "hits, glide() where the stem's f0 slides, sample loop points so held notes sustain; "
                          "off=the old one-step note per transcribed trigger")
+    ap.add_argument("--bass-tune", choices=["stem", "off"], default="stem",
+                    help="stem = each bass note sounds at the pitch the bass stem holds there (bass_shape.tune_notes), "
+                         "within a semitone of the written one; off = equal temperament")
     ap.add_argument("--bass-duck", choices=["auto", "off"], default="auto",
                     help="auto=kick-triggered sidechain on the bass orbit when the original bass stem measurably dips "
                          "after kick onsets (duckdepth/duckonset/duckattack measured); no dip -> none emitted")
@@ -1105,6 +1108,8 @@ def main() -> int:
     # BASS NOTE SHAPE (bass_shape.py): the original bass is one continuous tone, the transcription a row of hits.
     bass_glide_bars, bass_loop_table, bass_duck, shape_info, loop_stats, duck_diag = None, {}, None, None, None, {}
     bass_legato_bars, bass_attack_bars, bass_shape_notes = None, None, None
+    bass_tune_bars: dict[str, list[str]] = {}   # semitone offsets parallel to `bass` / `bassLegato`
+    notes_tuned = 0
     if args.bass_shape == "stem" and bass_bars:
         try:
             ev = BS.StemEvidence.load(source_stems / "bass.wav").shift(offset_s)
@@ -1129,6 +1134,14 @@ def main() -> int:
     if bass_shape_notes and bass_loop_table and any(not n.attack for n in bass_shape_notes):
         bass_legato_bars = BS.format_bars([n for n in bass_shape_notes if not n.attack], nbars, 16, midi_name)
         bass_attack_bars = BS.format_bars([n for n in bass_shape_notes if n.attack], nbars, 16, midi_name)
+    # BASS TUNING (bass_shape.tune_notes): each note sounds at the pitch the stem holds there, not the grid's.
+    if bass_shape_notes and bass_reg is not None and args.bass_tune == "stem":
+        notes_tuned = BS.tune_notes(bass_shape_notes, bass_reg, 60.0 / args.bpm / 4, BR.PITCH_CLASS_TOL_ST)
+        if notes_tuned:
+            parts = ([("bass", [n for n in bass_shape_notes if n.attack]),
+                      ("bassLegato", [n for n in bass_shape_notes if not n.attack])] if bass_legato_bars
+                     else [("bass", bass_shape_notes)])
+            bass_tune_bars = {name: BS.format_bars(part, nbars, 16, midi_name, tune=True) for name, part in parts}
     # MULTISAMPLE (multisample.py): where the lead instrument holds several takes of a pitch, each written lead/chord note
     # plays the one that sounds most like the stem there (.n() parallel to the note arrays); loop tables are then per take.
     # Bass notes always play the main sample: per-note bass takes scored worse (Regime -0.005 bass only).
@@ -1392,8 +1405,12 @@ def main() -> int:
             row = row.replace(f"note(cat(...{name}))", f"note(cat(...{name})).n(cat(...{name}N))")
         return row
 
-    def _bass_notes_of(name: str) -> str:
-        return f"note(cat(...{name})).velocity(cat(...{name}Vel))" if name in bass_vel else f"note(cat(...{name}))"
+    def _bass_notes_of(name: str, sample: bool = False) -> str:
+        # a sample is retuned by its playback rate (the note keeps picking the same sample), a sine by its pitch
+        row = f"note(cat(...{name}))"
+        if name in bass_tune_bars:
+            row += f".speed(semitones({name}Tune))" if sample else f".add(note(cat(...{name}Tune)))"
+        return f"{row}.velocity(cat(...{name}Vel))" if name in bass_vel else row
 
     if bass_bars:
         L += [js_array("bass", bass_arrays["bass"]), ""]
@@ -1410,13 +1427,20 @@ def main() -> int:
         # flat sustained sample plays at full level until the next note cuts it → a continuous,
         # non-piled-up bass line (matches a real mono synth; without it, long samples overlap
         # polyphonically and build into a loud, muddy cluster on a fast-retriggered pattern).
+        if bass_tune_bars:
+            L += ["// semitones each bass note sits off its written pitch, measured on the bass stem (bass_shape.py).",
+                  "// Set a value to 0 to play that note on the equal-tempered grid.", ""]
+            for name, rows_ in bass_tune_bars.items():
+                L += [js_array(f"{name}Tune", rows_), ""]
+            if not synth:
+                L += ["const semitones = bars => cat(...bars).fmap(st => 2 ** (Number(st) / 12))", ""]
         bass_cut = f'.cut({args.bass_cut})' if args.bass_cut else ''
         # note shape (bass_shape.py): glide seconds per note (parallel to `bass`), sample loop table, own orbit
         if bass_glide_bars:
             L += [js_array("bassGlide", bass_glide_bars), ""]
         glide = '.glide(cat(...bassGlide))' if bass_glide_bars else ''
         orbit = f'.orbit({BASS_ORBIT})' if bass_duck else ''
-        main_row = f'{_bass_notes_of("bass")}.s("{bass_sound}")'
+        main_row = f'{_bass_notes_of("bass", sample=not synth)}.s("{bass_sound}")'
         if bass_loop_table:
             L += [f"// sample loop [begin, end] (fractions of the grain) per written pitch (midi), measured on the grains:",
                   f"// held notes sustain inside it. Delete a pitch to play its grain once.",
@@ -1428,7 +1452,8 @@ def main() -> int:
                       "// Move a note to `bass` to strike it instead. The click guard is one period of the note.",
                       "const bassLegatoEntry = p => p.withValue(v => { const m = noteToMidi(v.note); const l = bassLoop[Math.round(m)]; "
                       "const a = 1 / (440 * 2 ** ((m - 69) / 12)); return l ? { ...v, begin: l[0], attack: a } : { ...v, attack: a } })", ""]
-                main_row = f'stack({_bass_notes_of("bass")}, bassLegatoEntry({_bass_notes_of("bassLegato")})).s("{bass_sound}")'
+                main_row = (f'stack({_bass_notes_of("bass", sample=True)}, '
+                            f'bassLegatoEntry({_bass_notes_of("bassLegato", sample=True)})).s("{bass_sound}")')
             main_row = f'withLoop({main_row})'
         sub_notes = (f'stack({_bass_notes_of("bass")}, {_bass_notes_of("bassLegato")})' if bass_legato_bars
                      else _bass_notes_of("bass"))
@@ -1745,7 +1770,7 @@ def main() -> int:
                       "bass_note_max_hz": bars_max_hz(bass_bars),
                       # the effective share of the sub layer played an octave up (an int at 0/1, as the binary lever
                       # reported it) and the most the calibrator may ask for (0 = the up sine was refused)
-                      "bass_notes": bass_note_list, "bass_sig": bass_sig, "bass_note_velocity": bool(bass_vel),
+                      "bass_notes": bass_note_list, "bass_sig": bass_sig, "bass_note_velocity": bool(bass_vel), "bass_notes_tuned": notes_tuned,
                       "sub_up": int(sub_up) if sub_up in (0.0, 1.0) else round(sub_up, 4), "sub_up_max": sub_up_max,
                       "kick_boom": boom_info,
                       "drum_pitch": drum_pitch_info,

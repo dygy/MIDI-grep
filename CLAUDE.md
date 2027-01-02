@@ -418,6 +418,17 @@ VAGABUNDO, Dumb, Taka, VEM CÁ, Sem within noise; synth pieces byte-identical. S
 Measured and rejected: sustain loops cut to whole periods of the sample (VAGABUNDO -0.0024), retuning samples to the
 measured pitch (envelope fell), no loops (-0.029).
 
+**Bass tuned to its stem (2027-01-02, `bass_shape.tune_notes`, `--bass-tune stem|off`, both modes):** an 808 need not sit on
+the equal-tempered grid. VEM CÁ's riff sounds 0.6-1 semitone above the written notes (f0 33.6 under a written a1), so
+the render's bass was flat of its own song (mix chroma_corr 0.699; the original bass stem in its place gives 0.94). Each
+written bass note now carries the stem's offset (median f0 over the note, within `bass_register.PITCH_CLASS_TOL_ST`) in
+the editable `bassTune` / `bassLegatoTune` arrays: the sine layer adds it to the pitch, the sample to its playback rate
+(the same sample is picked). Single renders at best knobs (overall / section-aware), sample-instrument: VEM CÁ
+0.8764/0.8877 -> 0.8820/0.8939 (chroma 0.75), Regime 0.9301/0.9211 -> 0.9269/0.9185, VAGABUNDO, Dumb, Taka, SOLTEIRA
+within +-0.0015; synth: VEM CÁ +0.0075/+0.0066, VAGABUNDO +0.0078/+0.0072, the other four within noise. Measured and
+rejected: also retuning the samples by their own measured pitch (VEM CÁ worse), one whole-bass offset (chroma 0.65),
+sine-only or sample-only (smaller gain). Tolerance 1.5 / 2.0 st gains only +0.002 / +0.003 more on VEM CÁ.
+
 **Several kick one-shots per track (2026-12-30, `drum_oneshots.cut_variants` / `assign_variants`, sample-instrument):** one
 `bd.wav` cannot be an 808 kick whose pitch and timbre change by section. Stage 4 writes `drums/bd_vN.wav` +
 `variants.json`: as many representative hits (medoids over band spectra) as there are while each still stands for >= 4
