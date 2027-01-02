@@ -222,6 +222,7 @@ class Note:
     end_t: float = 0.0          # when the stem stops sounding (latest of the merged triggers)
     merged_to: int = 0          # last step of the triggers merged into this note
     proven: bool = False        # a legato pitch change the stem's f0 shows (step or slide)
+    tune: float = 0.0           # semitones from the written pitch to the one the stem sounds (tune_notes)
 
 
 def plan_notes(trigs: list[Trigger], step_dur: float, quantize: int, total_steps: int) -> list[Note]:
@@ -296,9 +297,30 @@ def measure_glides(notes: list[Note], midi: np.ndarray, times: np.ndarray, activ
     return n_set
 
 
-def format_bars(notes: list[Note], nbars: int, quantize: int, name, glide: bool = False) -> list[str]:
+def tune_notes(notes: list[Note], register, step_dur: float, tol_st: float) -> int:
+    """Set ``Note.tune`` = the stem's f0 over the note (median of the active frames, any octave) minus the written
+    pitch. An 808 need not sit on the equal-tempered grid: VEM CÁ's riff sounds 0.6-1 semitone above the notes the
+    transcription wrote, so the render's bass was flat of its own song. Within ``tol_st`` it is the written note,
+    detuned; further off (or unvoiced) the stem holds something else there and the note stays as written.
+    Returns the number of notes tuned."""
+    n_tuned = 0
+    for n in notes:
+        f0 = register.local(n.step * step_dur, (n.step + n.length) * step_dur)
+        if f0 is None:
+            continue
+        d = f0 - n.pitch
+        d -= 12 * round(d / 12)
+        if abs(d) <= tol_st and round(d, 2) != 0:
+            n.tune = round(d, 2)
+            n_tuned += 1
+    return n_tuned
+
+
+def format_bars(notes: list[Note], nbars: int, quantize: int, name, glide: bool = False,
+                tune: bool = False) -> list[str]:
     """One mini-notation string per bar; a hold of n>1 steps is ``c2@n`` and absorbs its n-1 slots. With
-    ``glide`` the PARALLEL glide-seconds string (same structure: ``0.06@2 ~ 0 ...``; rests stay ``~``)."""
+    ``glide`` the PARALLEL glide-seconds string (same structure: ``0.06@2 ~ 0 ...``; rests stay ``~``), with ``tune``
+    the parallel semitone-offset string."""
     by_step = {n.step: n for n in notes}
     bars = []
     for b in range(nbars):
@@ -310,7 +332,7 @@ def format_bars(notes: list[Note], nbars: int, quantize: int, name, glide: bool 
                 s += 1
             else:
                 ln = max(1, min(n.length, quantize - s))
-                tok = f"{n.glide:g}" if glide else name(n.pitch)
+                tok = f"{n.glide:g}" if glide else f"{n.tune:g}" if tune else name(n.pitch)
                 toks.append(tok if ln == 1 else f"{tok}@{ln}")
                 s += ln
         bars.append(" ".join(toks))

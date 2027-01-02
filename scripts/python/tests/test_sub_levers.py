@@ -171,7 +171,8 @@ def _gen(tmp_path, *extra):
                         "--pack-dir", str(PACK), "--bass-midi", str(PACK / "bass.mid"),
                         "--lead-midi", str(PACK / "melodic.mid"), "--drums-json", str(PACK / "drums_bands.json"),
                         "--base-url", "http://localhost:1/", "--mode", "synth", "--bpm", "135.017",
-                        "--genre", "brazilian_funk", "--num-bars", "77", "--out", str(out), *extra],
+                        "--genre", "brazilian_funk", "--num-bars", "77", "--bass-tune", "off",    # the shape of the
+                        "--out", str(out), *extra],                                  # sine layer, untuned
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-600:]
     return out.read_text(), r
