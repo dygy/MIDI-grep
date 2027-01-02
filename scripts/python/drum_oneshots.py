@@ -29,6 +29,8 @@ from typing import Optional
 import numpy as np
 import scipy.signal as sps
 
+from detect_drums_bands import STRENGTH_POST_S
+
 # band (Hz) in which each class is detected AND judged for bleed — the detector's own bands
 CLASS_BANDS: dict[str, tuple[float, float]] = {"bd": (20, 160), "sd": (180, 1200), "hh": (6000, 11000)}
 
@@ -278,20 +280,28 @@ VARIANT_CLASSES = ("bd",)
 MIN_VARIANT_HITS = 4
 
 
-def _segments(y: np.ndarray, sr: int, hits: list[dict], cls: str) -> list[tuple[float, np.ndarray]]:
+def _segments(y: np.ndarray, sr: int, hits: list[dict], cls: str,
+              stop_at_foreign: bool = False) -> list[tuple[float, np.ndarray]]:
     """(hit time, audio) of every *cls* hit, from its attack to the class's next hit, no longer than three quarters of
-    the class's retriggers take (a break would otherwise bake seconds of other music into a kick)."""
+    the class's retriggers take (a break would otherwise bake seconds of other music into a kick).
+
+    ``stop_at_foreign``: also end at the next hit of another class that comes after this hit's own body
+    (``detect_drums_bands.STRENGTH_POST_S``) - what a one-shot needs, as it is replayed where that hit is not."""
     own = sorted(h["time"] for h in hits if h["type"] == cls)
     if len(own) < 2:
         return []
     env = band_envelope(y, sr, *CLASS_BANDS[cls])
     max_len = int(float(np.percentile(np.diff(own), 75)) * sr)
+    foreign = sorted(h["time"] for h in hits if h["type"] != cls and h["type"] in CLASS_BANDS) if stop_at_foreign else []
     out = []
     for i, t in enumerate(own):
         a = attack_index(env, sr, t)
         if a is None:
             continue
         end = min(len(y), a + max_len, a + int((own[i + 1] - t) * sr) if i + 1 < len(own) else len(y))
+        nxt = next((u for u in foreign if u - t > STRENGTH_POST_S), None)
+        if nxt is not None:
+            end = min(end, a + int((nxt - t) * sr))
         if end - a >= int(0.01 * sr):
             out.append((t, y[a:end]))
     return out
@@ -332,7 +342,7 @@ def cut_variants(y: np.ndarray, sr: int, hits: list[dict], cls: str) -> list[np.
     Why: one kick sample cannot follow an 808 whose pitch and timbre change by section - Sem Aliança no Dedo's drums
     chroma was -0.05 against the stem in whole sections. Each variant is a short hit re-triggered by the editable
     pattern, never a loop."""
-    segs = _segments(y, sr, hits, cls)
+    segs = _segments(y, sr, hits, cls, stop_at_foreign=True)
     if len(segs) < 2 * MIN_VARIANT_HITS:
         return []
     n = max(len(x) for _, x in segs)

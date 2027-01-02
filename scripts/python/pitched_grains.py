@@ -317,6 +317,33 @@ def pitch_stable_end(y: np.ndarray, sr: int, label: int, fmin: float, fmax: floa
     return len(y) / sr
 
 
+def foreign_head_s(y: np.ndarray, sr: int, label: int, fmin: float, fmax: float) -> float:
+    """Seconds at the start of ``y`` that hold ANOTHER note: a steady pitch more than RING_PITCH_TOLERANCE_ST from
+    ``label`` before the pyin track first reaches it (the previous note's tail under an early transcribed onset).
+    Such a head is heard at every strike of the sample, as a wrong note (SOLTEIRA a1: 0.15 s of F1 before the A1,
+    struck on every a1 of the piece). A head that MOVES towards the label (an 808's pitch drop, a slide) is the
+    note's own and is kept: 0.0. The mirror of :func:`pitch_stable_end`."""
+    import librosa
+    fmax = min(fmax, sr / 2 - 1)
+    if len(y) < 16 or fmin >= fmax:
+        return 0.0
+    frame, hop = pyin_geometry(sr, fmin)
+    f0, _v, _p = librosa.pyin(y, fmin=fmin, fmax=fmax, sr=sr, frame_length=frame, hop_length=hop)
+    dev = np.full(len(f0), np.nan)
+    ok = ~np.isnan(f0)
+    dev[ok] = 12.0 * np.log2(f0[ok] / midi_to_hz(label))
+    on = np.abs(dev) <= STABLE_TOLERANCE_ST          # NaN compares False
+    first = next((i for i in range(len(on) - RING_DEVIANT_FRAMES + 1) if on[i:i + RING_DEVIANT_FRAMES].all()), 0)
+    head = dev[:first][~np.isnan(dev[:first])]
+    if len(head) < MIN_STABLE_FRAMES:
+        return 0.0
+    med = float(np.median(head))
+    steady = float(np.mean(np.abs(head - med) <= STABLE_TOLERANCE_ST))
+    if abs(med) <= RING_PITCH_TOLERANCE_ST or steady <= 0.5:
+        return 0.0
+    return first * hop / sr
+
+
 class StemRing:
     """The stem's own attacks and decay (bass_shape.StemEvidence), as ``ring_end`` inputs."""
 
@@ -338,28 +365,38 @@ class StemRing:
 
 
 def extract_note_grains(y: np.ndarray, sr: int, notes: list[Note], fmin: float, fmax: float,
-                        ring: "StemRing | None" = None) -> list[Grain]:
+                        ring: "StemRing | None" = None, monophonic: bool = False) -> list[Grain]:
     """One verified grain per transcribed note (onset -> end/next onset); unverifiable segments are skipped.
 
     With ``ring`` a note that has an audible attack of its own is cut where the STEM stops sounding it
     (:func:`ring_end`), trimmed where its pitch moves away (:func:`pitch_stable_end`); the shorter
-    transcribed span is kept when the longer cut cannot be verified."""
+    transcribed span is kept when the longer cut cannot be verified.
+
+    ``monophonic`` (the bass: one voice): a head that holds another note is cut off (:func:`foreign_head_s`) before
+    the grain is assessed. Never on a polyphonic part - pyin follows one voice of a chord, then another, and the cut
+    removed good attacks (Regime CLT lead: overall -0.006)."""
     grains: list[Grain] = []
     total = len(y) / sr
     for n, s, e in note_segments(notes, total):
+        head = foreign_head_s(y[int(s * sr):int(e * sr)], sr, n.pitch, fmin, fmax) if monophonic else 0.0
+        s += head
         if ring is not None:
             e_ring = min(ring.end(n, e), total)
             if e_ring > e + 1e-3:
                 long_seg = y[int(s * sr):int(e_ring * sr)]
-                cut = pitch_stable_end(long_seg, sr, n.pitch, fmin, fmax, start_s=e - s)
+                if monophonic and head == 0.0:     # a note whose transcribed span is all the previous one only shows itself later
+                    late = foreign_head_s(long_seg, sr, n.pitch, fmin, fmax)
+                    s += late
+                    long_seg = long_seg[int(late * sr):]
+                cut = pitch_stable_end(long_seg, sr, n.pitch, fmin, fmax, start_s=max(e - s, 0.0))
                 long_seg = long_seg[:int(cut * sr)]
                 a = assess(long_seg, sr, n.pitch, fmin, fmax)
-                if a.note is not None and len(long_seg) > int((e - s) * sr):
+                if a.note is not None and len(long_seg) > max(int((e - s) * sr), 0):
                     grains.append(Grain(shape_grain(attack_aligned(long_seg, sr), sr, midi_to_hz(a.note)), a.note, n.pitch, a.method,
                                         a.quality, s, len(long_seg) / sr, True, _rms(long_seg),
                                         attack_aligned(long_seg, sr), sr))
                     continue
-        seg = y[int(s * sr):int(e * sr)]
+        seg = y[int(s * sr):int(e * sr)] if e > s else y[:0]
         a = assess(seg, sr, n.pitch, fmin, fmax)
         if a.note is None:
             continue
