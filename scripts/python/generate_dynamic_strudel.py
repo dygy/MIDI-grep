@@ -1159,11 +1159,14 @@ def main() -> int:
                 sy, ssr = librosa.load(str(args.stems_dir / "melodic.wav"), sr=22050, mono=True)
                 chosen = MT.choose(sy, ssr, args.bpm, takes, voices_)
             if chosen:
+                take_bars = chosen
+            # loop points belong to the shaped (held) notes: a 1-step stream (--melodic-shape off, or an unmeasurable
+            # stem) keeps its takes and carries no loop table
+            if chosen and melodic_info and melodic_info.get("lead"):
                 pitches = sorted({p for b in voices_.values() for p in _chord_bars_pitches(b)})
                 loops = [BS.sample_loops(sj, lead_sound, pitches, take=n)[0] for n in range(takes.count)]
                 grains = [BS.grain_seconds(sj, lead_sound, pitches, take=n) for n in range(takes.count)]
                 looped = sorted(set().union(*loops))
-                take_bars = chosen
                 lead_takes_loops = {p: [t.get(p) for t in loops] for p in looped}
                 lead_loop_table = {p: next(x for x in v if x) for p, v in lead_takes_loops.items()}
                 lead_takes_grains = {p: [g[p] for g in grains] for p in looped}
