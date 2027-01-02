@@ -620,6 +620,7 @@ measured runs: `eval/thresholds.yaml` `modes:` and `eval/datasets/reference_trac
 - [x] **(PR #87) Synth drum machine chosen by score after BEST (4 extra renders): Tatuagem synth 0.829 -> 0.848 (LinnDrum), Taka 0.882 -> 0.889; others unchanged.**
 - [x] **(PR #89) Diagnosis skips a stem that sounds in under the gate's silence fraction of the beats: Tatuagem REDs 10 -> 4 / 12 -> 4, scores unchanged.**
 - [x] **(PR #90) Frame activity independent of 1-LSB noise, loudness-weighted mel/chroma; floors re-derived (owner approved): sample-instrument 0.88/0.87, synth 0.80/0.79.**
+- [x] **(PR #92) Bass grains lose a previous note's head, kick variants end at foreign hits: SOLTEIRA sample-instrument 0.879/0.884 -> 0.884/0.891 (PASS, single render), Regime section +0.006; synth byte-identical.**
 ### Open
 
 - [ ] **Per-voice grid phase for the lead.** The drums already quantise on their measured beat phase; the lead needs the
