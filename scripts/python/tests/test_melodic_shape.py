@@ -206,6 +206,7 @@ def test_generated_lead_is_struck_on_stem_attacks_and_held(tmp_path):
 def test_old_lead_behaviour_is_one_flag_away(tmp_path):
     code, _ = _generate(tmp_path, "--melodic-shape", "off")
     assert not any("@" in t for t in _voice(code, "lead")) and "leadLoop" not in code
+    assert "withLeadLoop(" not in code and "loop: 1, loopBegin: l[0]" not in code.split("let lead = [")[1]
 
 
 

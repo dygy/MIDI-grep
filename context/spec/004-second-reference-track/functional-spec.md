@@ -206,3 +206,8 @@ the pipeline broke on the new song was fixed in the pipeline rather than patched
   `tests/test_genre_auto_label.py`. Same day, tightened: at least one quoted piece must NAME the genre (artist names
   alone - "BibiBabydoll", "Mc Erikah" - had labelled three tracks from the model's prior about the artist); automatic
   rows carry the rule version and rows from an older version are void, so those tracks are re-decided.
+- **2027-01-02 — floors raised (owner decision, PR #90).** compare_audio's frame-activity fix moved the score scale and
+  the previously pinned versions were gone from the cache, so the brazilian_funk floors were re-derived from the newest
+  piece of each of the four reference tracks (same rule: lowest track − 0.02). The owner approved the higher values.
+  Floors in force (overall / section-aware): sample-instrument 0.88 / 0.87, synth 0.80 / 0.79.
+  The §2.3 tests read this line: a floor in `eval/thresholds.yaml` changes only together with a new entry here.

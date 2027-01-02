@@ -227,8 +227,12 @@ def test_21_every_voice_is_its_own_block_of_editable_data(deliverable):
     used = {a for v in res.editable_voices for a in v.arrays}
     assert used, "no pitched voice is driven by a bar array"
     # a numeric control array (e.g. `.glide(cat(...bassGlide))`: per-step glide amounts, `.velocity(cat(...leadVel))`:
-    # per-note level) is declared data, not a note array
-    control = set(re.findall(r"\.(?:glide|velocity)\(\s*cat\(\s*\.\.\.\s*(\w+)", deliverable.code))
+    # per-note level, `.n(cat(...leadN))`: which take of the sampled pitch) is declared data, not a note array
+    control = set(re.findall(r"\.(?:glide|velocity|n)\(\s*cat\(\s*\.\.\.\s*(\w+)", deliverable.code))
+    # ... and a take array is parallel to its note array: one index per written note, none for a rest
+    for name, takes in re.findall(r"note\(cat\(\.\.\.(\w+)\)\)\.n\(cat\(\.\.\.(\w+)\)\)", deliverable.code):
+        shape = [[(t == "~", t.partition("@")[2]) for t in bar.split()] for bar in decls[name]]
+        assert shape == [[(t == "~", t.partition("@")[2]) for t in bar.split()] for bar in decls[takes]], takes
     for name in used:
         assert decls.get(name), f"bar array {name!r} is referenced but not declared with bars"
         if name in control:
